@@ -205,63 +205,13 @@ def patch_nif_shape_positions(
     src_nif: Path,
     dst_nif: Path,
     new_pos_by_name: dict[str, np.ndarray],
-    scale_smp_hair_bones: bool = False,
-    piv: np.ndarray = CANON_HEAD_PIVOT,
-    scale_f: float = CANON_HEAD_SCALE,
-    dz_settle: float = CANON_HEAD_DZ,
 ) -> int:
-    """
-    In-place updates BSDynamicTriShape / BSTriShape vertex positions + bounding spheres in SSE NIF,
-    and optionally updates DCF239_Hair_* NiNode local translations + NiSkinData bind matrices so
-    FSMP hair bone chains remain 100% rest-pose identity-aligned (`T_world * B_skinToBone == I`).
-    """
+    """Update skinned head positions and their bounding spheres."""
     buf = bytearray(src_nif.read_bytes())
     l = nif_layout(src_nif)
     blocks = l["blocks"]
     strings = l["strings"]
     updated_shapes = 0
-
-    # Optional SMP bone calibration on standalone DCF129_Hair1.nif
-    new_smp_world: dict[str, np.ndarray] = {}
-    if scale_smp_hair_bones:
-        node_info = {}
-        for idx_b, b in enumerate(blocks):
-            if b["type"] == "NiNode":
-                at = b["offset"]
-                nm = strings[struct.unpack_from("<I", buf, at)[0]]
-                n_ex = struct.unpack_from("<I", buf, at + 4)[0]
-                tf_off = at + 8 + 4 * n_ex + 8  # controller(4) + flags(4)
-                tx, ty, tz = struct.unpack_from("<3f", buf, tf_off)
-                rot9 = np.array(struct.unpack_from("<9f", buf, tf_off + 12), dtype=np.float64).reshape(3, 3)
-                sc = struct.unpack_from("<f", buf, tf_off + 48)[0]
-                node_info[nm] = {"idx": idx_b, "tf_off": tf_off, "t": np.array([tx, ty, tz], dtype=np.float64), "R": rot9, "s": sc}
-
-        if "NPC Head [Head]" in node_info:
-            head_n = node_info["NPC Head [Head]"]
-            o_head = head_n["t"]
-            R_head = head_n["R"]
-            for k in range(6):
-                n1_name = f"DCF239_Hair_{k}_1"
-                n2_name = f"DCF239_Hair_{k}_2"
-                if n1_name in node_info and n2_name in node_info:
-                    n1 = node_info[n1_name]
-                    n2 = node_info[n2_name]
-                    # Old world transforms (`n1` is child of `NPC Head`, `n2` is child of `n1`)
-                    R1_w = R_head @ n1["R"]
-                    o1_w = o_head + R_head @ n1["t"]
-                    # Calibrated world position of `n1`
-                    o1_w_new = piv + scale_f * (o1_w - piv) + np.array([0.0, 0.0, dz_settle])
-                    t1_local_new = R_head.T @ (o1_w_new - o_head)
-                    t2_local_new = n2["t"] * scale_f
-                    o2_w_new = o1_w_new + R1_w @ t2_local_new
-
-                    struct.pack_into("<3f", buf, n1["tf_off"], *t1_local_new.astype(np.float32))
-                    struct.pack_into("<3f", buf, n2["tf_off"], *t2_local_new.astype(np.float32))
-
-                    T1 = np.eye(4, dtype=np.float64); T1[:3, :3] = R1_w; T1[:3, 3] = o1_w_new
-                    T2 = np.eye(4, dtype=np.float64); T2[:3, :3] = R1_w @ n2["R"]; T2[:3, 3] = o2_w_new
-                    new_smp_world[n1_name] = np.linalg.inv(T1)
-                    new_smp_world[n2_name] = np.linalg.inv(T2)
 
     for idx_b, b in enumerate(blocks):
         if b["type"] not in ("BSTriShape", "BSDynamicTriShape"):
@@ -297,23 +247,15 @@ def patch_nif_shape_positions(
             raw[:, :12] = new_p.view(np.uint8).reshape(nv, 12)
             buf[soff : soff + nv * stride] = raw.tobytes()
 
-        # Update NiSkinData `skin_to_bone` (for calibrated SMP hair bones if requested)
-        # AND ALWAYS recompute per-bone bounding spheres (`boundOffset, boundRadius` at `sdat + 52..68`)
+        # Recompute per-bone bounding spheres (`boundOffset, boundRadius` at `sdat + 52..68`)
         # with generous +2.50 sculpt/morph margin so male/sculpted eyeballs & subparts NEVER get frustum-culled!
         if desc_r.get("skin_id") is not None and 0 <= int(desc_r["skin_id"]) < len(blocks):
             sk = blocks[desc_r["skin_id"]]
             sd = blocks[sk["skin_data"]]
-            bone_names = [strings[struct.unpack_from("<I", buf, blocks[bid]["offset"])[0]] for bid in sk["bones"]]
             sdat = sd["offset"] + 52
             nb, has_vw = struct.unpack_from("<IB", buf, sdat)
             sdat += 5
             for bi in range(nb):
-                bname = bone_names[bi]
-                if new_smp_world and bname in new_smp_world:
-                    B = new_smp_world[bname]
-                    rot_flat = B[:3, :3].astype(np.float32).ravel()
-                    tr = B[:3, 3].astype(np.float32)
-                    struct.pack_into("<9f3ff", buf, sdat, *rot_flat, float(tr[0]), float(tr[1]), float(tr[2]), 1.0)
                 rot_b = np.array(struct.unpack_from("<9f", buf, sdat), dtype=np.float64).reshape(3, 3)
                 tr_b = np.array(struct.unpack_from("<3f", buf, sdat + 36), dtype=np.float64)
                 sc_b = float(struct.unpack_from("<f", buf, sdat + 48)[0])

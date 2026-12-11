@@ -1,4 +1,4 @@
-"""Authoring manifest checks and independent readers for release assets."""
+"""Independent readers and checks for finished head packs."""
 import io
 import json
 import math
@@ -605,7 +605,10 @@ def verify_head_assets(data,file,records=None):
     xml_bones={}
     for xml in smp:
         tree=etree.parse(str(xml))
-        etree.XMLSchema(etree.parse(str(PROJECT/"tools/schemas/hdtSMP64.xsd"))).assertValid(tree)
+        schema = PROJECT/"tools/schemas/hdtSMP64.xsd"
+        if not schema.is_file():
+            raise FileNotFoundError("Supply the FSMP validation schema at tools/schemas/hdtSMP64.xsd to check packs containing physics XML")
+        etree.XMLSchema(etree.parse(str(schema))).assertValid(tree)
         xml_bones[xml]={x.attrib["name"] for x in tree.xpath("//*[local-name()='bone' and @name]")}
     for layer in layers.values():
         linked=[local(data,ref) for ref in layer["xml"]]

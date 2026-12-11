@@ -3,7 +3,7 @@ import re
 import struct
 
 import environment
-import head_parts as parts
+import carrier_records as parts
 
 SCHEMA = "metahead-pack/7"
 CARRIER = "MetaHeadStudioParts.esp"
