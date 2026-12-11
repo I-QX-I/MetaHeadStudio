@@ -1,0 +1,358 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MetaHead Studio independent resource head pack 7",
+  "type": "object",
+  "required": [
+    "schema",
+    "pack_id",
+    "folder",
+    "gender",
+    "core_headparts",
+    "resource_parts"
+  ],
+  "properties": {
+    "neutral_ear_tuck_deg": {"type":"number","minimum":0,"maximum":11},
+    "schema": {
+      "const": "metahead-pack/7"
+    },
+    "pack_id": {
+      "$ref": "#/$defs/id"
+    },
+    "version": {
+      "type": "string",
+      "description": "Release identifier chosen by this pack's author."
+    },
+    "requires": {
+      "type": "object",
+      "description": "Optional forward-compatibility contract checked by the framework before accepting this pack.",
+      "properties": {
+        "framework": {
+          "type": "string",
+          "pattern": "^[0-9]{1,4}\\.[0-9]{1,4}\\.[0-9]{1,4}$",
+          "description": "Minimum technical framework version (major.minor.patch), reported by SKSE and in an opt-in diagnostic recording. Head packs and the public product version are versioned independently."
+        },
+        "features": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "resource-parts",
+              "prefit-hair",
+              "static-hair-fallback",
+              "distance-lod",
+              "matte-fiber-beard",
+              "face-contact-shell",
+              "neck-muscle-psd",
+              "studio-expressions",
+              "scene-light-registration"
+            ]
+          }
+        }
+      }
+    },
+    "folder": {
+      "$ref": "#/$defs/id"
+    },
+    "sort_order": {
+      "type": "integer"
+    },
+    "display_name_zh": { "$ref": "#/$defs/name" },
+    "display_name_en": { "$ref": "#/$defs/name" },
+    "subtitle_zh": { "type": "string" },
+    "subtitle_en": { "type": "string" },
+    "author": { "type": "string" },
+    "author_zh": { "type": "string", "minLength": 1, "description": "Optional Chinese author credit. Studio falls back to author when omitted." },
+    "race_policy": { "type": "string" },
+    "gender": {
+      "enum": [
+        "male",
+        "female"
+      ]
+    },
+    "default_equipped_grooms": {
+      "type": "object",
+      "properties": {
+        "hair": { "type": "string" },
+        "eyebrow": { "type": "string" },
+        "eyelash": { "type": "string" },
+        "beard": { "type": "string" }
+      }
+    },
+    "geometry_metrics": {
+      "type": "object",
+      "required": ["head_width", "head_height", "collar_radius", "collar_z"],
+      "properties": {
+        "head_width": { "type": "number", "minimum": 7.5, "maximum": 17.5 },
+        "head_height": { "type": "number", "minimum": 11.5, "maximum": 26.0 },
+        "collar_radius": { "type": "number", "minimum": 2.2, "maximum": 8.2 },
+        "collar_z": { "type": "number", "minimum": -1000, "maximum": 1000 }
+      }
+    },
+    "studio_expressions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id"],
+        "properties": {
+          "id": { "type": "integer", "minimum": 0, "maximum": 6 },
+          "name_zh": { "type": "string" },
+          "name_en": { "type": "string" },
+          "exp": { "type": "object", "additionalProperties": { "type": "number", "minimum": -0.5, "maximum": 1.5 } },
+          "mod": { "type": "object", "additionalProperties": { "type": "number", "minimum": -0.5, "maximum": 1.5 } },
+          "phon": { "type": "object", "additionalProperties": { "type": "number", "minimum": -0.5, "maximum": 1.5 } }
+        }
+      }
+    },
+    "default_hair_tint_rgb": { "$ref": "#/$defs/rgb" },
+    "default_brow_tint_rgb": { "$ref": "#/$defs/rgb" },
+    "default_lip_tint_rgb": { "$ref": "#/$defs/rgb" },
+    "default_eyeshadow_rgb": { "$ref": "#/$defs/rgb" },
+    "default_lip_style": { "type": "integer", "minimum": 0, "maximum": 3, "default": 0 },
+    "default_eyeshadow_style": { "type": "integer", "minimum": 0, "maximum": 3, "default": 0 },
+    "default_eyeliner_style": { "type": "integer", "minimum": 0, "maximum": 3, "default": 0 },
+    "default_blush_style": { "type": "integer", "minimum": 0, "maximum": 3, "default": 0 },
+    "default_lower_liner_weight": { "type": "number", "minimum": 0, "maximum": 1, "default": 1 },
+    "default_eyeliner_rgb": { "$ref": "#/$defs/rgb" },
+    "default_blush_rgb": { "$ref": "#/$defs/rgb" },
+    "default_brow_style": { "type": "integer", "minimum": 0 },
+    "default_brow_opacity": { "type": "number", "minimum": 0, "maximum": 1 },
+    "default_brow_tint_strength": { "type": "number", "minimum": 0, "maximum": 1 },
+    "default_lip_gloss_boost": { "type": "number", "minimum": 0.1, "maximum": 3.5 },
+    "default_eye_cubemap_scale": { "type": "number", "minimum": 0.05, "maximum": 1.45 },
+    "default_decal_slot": { "type": "integer", "minimum": 0 },
+    "default_decal_alpha": { "type": "number", "minimum": 0, "maximum": 1 },
+    "default_lip_tint_strength": { "type": "number", "minimum": 0, "maximum": 1.8 },
+    "default_eyeshadow_strength": { "type": "number", "minimum": 0, "maximum": 1.8 },
+    "default_eyeliner_strength": { "type": "number", "minimum": 0, "maximum": 1.8 },
+    "default_blush_strength": { "type": "number", "minimum": 0, "maximum": 1.8 },
+    "core_headparts": {
+      "type": "object",
+      "required": [
+        "face_local_form_id",
+        "eyes_local_form_id",
+        "face_geometry_node",
+        "eyes_geometry_node",
+        "core_geometry_nodes",
+        "static_face_diffuse",
+        "static_face_normal",
+        "static_eyes_diffuse"
+      ],
+      "properties": {
+        "plugin": false,
+        "face_local_form_id": {
+          "$ref": "#/$defs/form"
+        },
+        "eyes_local_form_id": {
+          "$ref": "#/$defs/form"
+        },
+        "face_geometry_node": {
+          "$ref": "#/$defs/sculpt_name"
+        },
+        "eyes_geometry_node": {
+          "$ref": "#/$defs/sculpt_name"
+        },
+        "core_geometry_nodes": {
+          "type": "array",
+          "minItems": 7,
+          "maxItems": 7,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/sculpt_name"
+          }
+        },
+        "face_contact_geometry_node": {
+          "$ref": "#/$defs/name"
+        },
+        "static_face_diffuse": {
+          "$ref": "#/$defs/name"
+        },
+        "static_face_normal": {
+          "$ref": "#/$defs/name"
+        },
+        "static_eyes_diffuse": {
+          "$ref": "#/$defs/name"
+        }
+      }
+    },
+    "modular_grooms": {
+      "type": "object",
+      "properties": {
+        "hairs": {
+          "$ref": "#/$defs/grooms"
+        },
+        "eyebrows": {
+          "$ref": "#/$defs/grooms"
+        },
+        "eyelashes": {
+          "$ref": "#/$defs/grooms"
+        },
+        "beards": {
+          "$ref": "#/$defs/grooms"
+        }
+      }
+    },
+    "resource_parts": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 256,
+      "items": {
+        "type": "object",
+        "required": [
+          "key",
+          "node",
+          "kind",
+          "extra",
+          "morph"
+        ],
+        "properties": {
+          "key": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 16777215
+          },
+          "node": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,63}$"
+          },
+          "kind": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 6
+          },
+          "extra": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16777215
+            }
+          },
+          "morph": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{1,47}$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sculpt_name": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,31}$",
+      "description": "Core sculpted mesh node name; capped at 31 ASCII characters to fit the 32-byte NUL-terminated SculptBasis.bin field."
+    },
+    "rgb": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+      }
+    },
+    "form": {
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^0[xX][0-9a-fA-F]{1,6}$"
+        },
+        {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16777215
+        }
+      ]
+    },
+    "nodes": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/name"
+      }
+    },
+    "grooms": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "local_form_id",
+          "geometry_nodes"
+        ],
+        "dependentRequired": {
+          "static_fallback_local_form_id": [
+            "static_fallback_geometry_nodes"
+          ],
+          "static_fallback_geometry_nodes": [
+            "static_fallback_local_form_id"
+          ]
+        },
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/name"
+          },
+          "display_name_zh": { "type": "string" },
+          "display_name_en": { "type": "string" },
+          "scalp_node": { "$ref": "#/$defs/name", "description": "Optional for hairstyles. Names one of this hairstyle's geometry_nodes, using its exact spelling." },
+          "plugin": false,
+          "local_form_id": {
+            "$ref": "#/$defs/form"
+          },
+          "geometry_nodes": {
+            "$ref": "#/$defs/nodes"
+          },
+          "static_fallback_local_form_id": {
+            "$ref": "#/$defs/form"
+          },
+          "material_model": {
+            "const": "matte_fiber"
+          },
+          "previous_ids": {"type":"array","uniqueItems":true,"items":{"$ref":"#/$defs/id"}},
+          "distance_lod": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 100000
+            }
+          },
+          "prefit_pack_ids": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/$defs/id"
+            }
+          },
+          "prefit_face_sha256": {
+            "type": "object",
+            "propertyNames": {"$ref": "#/$defs/id"},
+            "additionalProperties": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+          },
+          "default_tint_rgb": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "static_fallback_geometry_nodes": {
+            "$ref": "#/$defs/nodes"
+          }
+        }
+      }
+    }
+  }
+}

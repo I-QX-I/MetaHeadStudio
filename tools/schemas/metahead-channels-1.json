@@ -1,0 +1,119 @@
+{
+  "schema": "metahead-channels/1",
+  "pack_schema": "metahead-pack/7",
+  "compatible_pack_schemas": ["metahead-pack/6", "metahead-pack/7"],
+  "default_geometry_profile": "neck_v2",
+  "geometry_profiles": {
+    "neck_v1": {"face_vertices": 22676, "face_triangles": 44520, "scalp_to_face_indices": 2310, "template_neck_free": 946, "neck_boundary": 26},
+    "neck_v2": {"face_vertices": 22643, "face_triangles": 44344, "scalp_to_face_indices": 2310, "template_neck_free": 858, "neck_boundary": 26}
+  },
+  "geometry_legacy_alias": "neck_v1",
+  "face_morph_names": [
+    "BlinkLeft",
+    "BlinkRight",
+    "Aah",
+    "BigAah",
+    "LookLeft",
+    "LookRight",
+    "LookUp",
+    "LookDown",
+    "SkinnyMorph",
+    "Eee",
+    "I",
+    "Eh",
+    "BMP",
+    "FV",
+    "Oh",
+    "OohQ",
+    "W",
+    "Th",
+    "ChJSh",
+    "DST",
+    "K",
+    "N",
+    "R",
+    "BrowDownLeft",
+    "BrowDownRight",
+    "BrowInLeft",
+    "BrowInRight",
+    "BrowUpLeft",
+    "BrowUpRight",
+    "SquintLeft",
+    "SquintRight",
+    "DialogueAnger",
+    "MoodAnger",
+    "DialogueFear",
+    "MoodFear",
+    "DialogueHappy",
+    "MoodHappy",
+    "DialogueSad",
+    "MoodSad",
+    "DialogueSurprise",
+    "MoodSurprise",
+    "DialoguePuzzled",
+    "MoodPuzzled",
+    "DialogueDisgusted",
+    "MoodDisgusted",
+    "CombatAnger",
+    "CombatShout"
+  ],
+  "sculpt_channel_table": "include/MetaHeadStudio/SculptChannels.inc",
+  "core_roles": [
+    "Face",
+    "Eyes",
+    "eyeshell",
+    "eyeEdge",
+    "cartilage",
+    "Teeth",
+    "saliva"
+  ],
+  "geometry": {
+    "face_vertices": 22676,
+    "scalp_to_face_indices": 2310,
+    "neck_free": 946,
+    "neck_boundary": 26
+  },
+  "pixel_inputs": {
+    "Canonical_Albedo_Browless.dds": [
+      "face color R",
+      "face color G",
+      "face color B",
+      "unused in face compose"
+    ],
+    "Canonical_Makeup_Mask.dds": [
+      "lips",
+      "eye shadow",
+      "eye liner",
+      "blush"
+    ],
+    "Canonical_Normal_Gloss.dds": [
+      "tangent-space normal X",
+      "tangent-space normal Y",
+      "tangent-space normal Z",
+      "gloss"
+    ],
+    "Canonical_Soft.dds": [
+      "skin soft R",
+      "skin soft G",
+      "skin soft B",
+      "unused in face compose"
+    ],
+    "Makeup_Contour_Atlas2.dds": [
+      "nose side",
+      "under cheek",
+      "under eyelid",
+      "highlight"
+    ],
+    "VanillaFaceUV_to_MetaUV.dds": [
+      "vanilla overlay U at target Meta UV",
+      "vanilla overlay V at target Meta UV",
+      "projection confidence",
+      "unused in overlay sampling"
+    ]
+  },
+  "face_pixel_grid": [
+    2048,
+    2048
+  ],
+  "uv_orientation": "top-left in texture space"
+}
