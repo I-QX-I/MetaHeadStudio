@@ -1,6 +1,6 @@
 # MetaHead Studio
 
-[简体中文](README.zh-CN.md) · [Downloads](https://github.com/I-QX-I/MetaHeadStudio/releases) · [Build and conversion guide](docs/Build.md)
+[简体中文](README.zh-CN.md) · [Downloads](https://github.com/I-QX-I/MetaHeadStudio/releases/tag/v1.00) · [Build and conversion guide](docs/Build.md)
 
 MetaHead Studio lets you change the head of your player character or a nearby NPC in **Skyrim Special Edition for Windows**. Choose a head, adjust the face, try a hairstyle and compare the result with the original character in the same scene. You can restore each character separately.
 
@@ -15,7 +15,11 @@ The in-game tools cover facial sculpting, ear angle, hair placement and color, e
 
 ## Converting a head
 
-Start with your completed MetaHuman DCC export, its maps and a square PNG portrait. The [converter](creator/convert.py) builds and checks an independent head pack for MO2. **The matching MetaHead standard data kit is required separately.** The source archive alone is insufficient for conversion. See the [setup and example command](docs/Build.md#convert-a-completed-export).
+[Download MetaHead Converter 1.0.1 for Windows x64](https://github.com/I-QX-I/MetaHeadStudio/releases/download/converter-1.0.1/MetaHead-Converter-1.0.1-Windows-x64.zip) · [Quick start](docs/Converter.md)
+
+Extract the entire ZIP, run **MetaHead Converter.exe**, select your completed MetaHuman DCC export’s head.dna and a square PNG portrait, then save an MO2 ZIP. The portable package includes the standard data, compiler, Python runtime and texture utility. It works offline on an AVX2-capable PC. The window uses .NET Framework 4.8.
+
+For source builds, [download the standard data separately](https://github.com/I-QX-I/MetaHeadStudio/releases/download/converter-1.0.1/MetaHead-Standard-Data-1.0.1.zip) and follow the [build guide](docs/Build.md#convert-a-completed-export).
 
 ## Developing extensions
 

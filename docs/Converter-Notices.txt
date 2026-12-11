@@ -1,0 +1,20 @@
+MetaHead Converter 1.0.1 · Windows x64
+
+Original conversion code and interface / 转换程序与界面源码
+Mozilla Public License 2.0 · LICENSE
+https://github.com/I-QX-I/MetaHeadStudio/tree/converter-1.0.1
+
+The standard data provides the geometry, neck measurements, channel bindings and material tables used for conversion. The source code license applies to code. Use only inputs you are authorized to convert and distribute.
+标准数据供转换工具读取，包含网格模板、颈口测量参数、通道绑定和材质查表。源码许可适用于代码。请确认自己对输入和成品具有相应的使用与分发权。
+
+Runtime components retain their own licenses / 运行组件沿用各自的许可
+Python 3.14.11 Windows embeddable distribution · runtime/LICENSE.txt
+https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip
+The runtime path file python314._pth includes the local packages and converter modules.
+DirectXTex texconv · tools/vendor/DirectXTex-LICENSE.txt
+https://github.com/microsoft/DirectXTex/releases/tag/may2026
+NumPy 2.5.5 · runtime/packages/numpy-2.5.5.dist-info/licenses/
+SciPy 1.18.1 · runtime/packages/scipy-1.18.1.dist-info/LICENSE.txt
+Pillow 13.0.0 · runtime/packages/pillow-13.0.0.dist-info/licenses/
+lxml 6.2.1 · runtime/packages/lxml-6.2.1.dist-info/licenses/
+These are the Windows x64 CPython 3.14 wheels from https://pypi.org/ with their bundled notices.

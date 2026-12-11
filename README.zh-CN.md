@@ -1,6 +1,6 @@
 # MetaHead Studio
 
-[English](README.md) · [下载](https://github.com/I-QX-I/MetaHeadStudio/releases) · [构建与转换](docs/Build.md)
+[English](README.md) · [下载](https://github.com/I-QX-I/MetaHeadStudio/releases/tag/v1.00) · [构建与转换](docs/Build.md)
 
 MetaHead Studio 让你在 Windows 版《上古卷轴 5》特别版里为玩家和附近的 NPC 更换头模。你可以在同一场景下调整五官、耳廓开合、发型贴合与发色，搭配眼睛和分层妆容，设置人像灯光并拍摄缩略图。每个角色都能单独恢复原貌。
 
@@ -15,7 +15,11 @@ MetaHead Studio 让你在 Windows 版《上古卷轴 5》特别版里为玩家�
 
 ## 转换自己的头包
 
-准备已完成的 MetaHuman DCC 导出目录、配套贴图和正方形 PNG 肖像。[转换工具](creator/convert.py) 会构建并检查独立的 MO2 头包。**还需要单独准备匹配的 MetaHead 标准数据包**，只下载仓库源码无法完成转换。环境变量和命令见[构建与转换指南](docs/Build.md)。
+[下载 MetaHead Converter 1.0.1 中文/英文便携版](https://github.com/I-QX-I/MetaHeadStudio/releases/download/converter-1.0.1/MetaHead-Converter-1.0.1-Windows-x64.zip) · [操作说明](docs/Converter.md)
+
+完整解压后运行 **MetaHead Converter.exe**，选择已完成的 MetaHuman DCC 导出目录中的 head.dna 和正方形 PNG 肖像，填写角色资料，保存为 MO2 安装包。工具自带标准数据、编译器、Python 环境和贴图工具，可离线使用。需要支持 AVX2 的 Windows x64 电脑和 .NET Framework 4.8。
+
+从源码运行时可[单独下载标准数据](https://github.com/I-QX-I/MetaHeadStudio/releases/download/converter-1.0.1/MetaHead-Standard-Data-1.0.1.zip)，按[构建与转换指南](docs/Build.md)配置。
 
 ## 开发接口
 

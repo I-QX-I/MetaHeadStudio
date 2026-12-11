@@ -35,8 +35,7 @@ def solve_core(source, gender, neck_profile="standard", ear_tuck_degrees=0, ear_
     male = gender == "male"
     scale = .868 if male else .960
     dz = .52 if male else 0
-    body = parts.HIMBO_W100_NIF if male else parts.FEMALE_W100_NIF
-    collar, inward, normals = parts.extract_ordered_26_collar_with_normals(body)
+    collar, inward, normals = parts.standard_collar(gender)
     if isinstance(neck_profile, str):
         from neck_contour import standard_surface
         if neck_profile != "standard":

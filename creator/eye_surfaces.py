@@ -166,7 +166,7 @@ def write_eye_surfaces(out_sub_dir: Path, face, shell) -> None:
             mips[-1][:, :, :3] = np.maximum(mips[-1][:, :, :3], np.array([6, 7, 9], dtype=np.uint8))
             f_rgba = td_cp / f'face_{f_idx}.dds'
             m1.write_rgba8_dds(f_rgba, mips)
-            cp = subprocess.run([str(m1.TEXCONV), '-nologo', '-y', '-f', 'BC1_UNORM', '-m', str(num_mips), '-o', str(td_cp), str(f_rgba)], capture_output=True, text=True, timeout=120)
+            cp = subprocess.run([str(m1.TEXCONV), '-nologo', '-y', '-f', 'BC1_UNORM', '-m', str(num_mips), '-o', str(td_cp), str(f_rgba)], capture_output=True, text=True, encoding="mbcs", errors="replace", timeout=120)
             assert cp.returncode == 0, cp.stderr
             bc1_raw = (td_cp / f_rgba.name).read_bytes()
             hdr_len = 148 if bc1_raw[84:88] == b'DX10' else 128

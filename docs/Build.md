@@ -38,9 +38,13 @@ $env:METAHEAD_NATIVE_BIN = (Resolve-Path build/dna/Release).Path
 
 ## Convert a completed export
 
-Use Python 3.12 x64, the compiled agy_dna_compiler.exe, DirectXTex texconv.exe and a matching MetaHead standard data kit. The kit supplies the registered topology and binding tables, mesh templates, body references and material lookup maps. It is a separate dependency and is not included in this repository or the player packs. Set MHS_STANDARD to the kit root containing topology/dna-binding.npz, carrier, body-fixtures and materials.
+**[Windows portable converter](https://github.com/I-QX-I/MetaHeadStudio/releases/download/converter-1.0.1/MetaHead-Converter-1.0.1-Windows-x64.zip)** · [中文与英文操作指南 / Quick start](Converter.md)
 
-使用 Python 3.12 x64 和上一步的编译器。请将 TEXCONV 指向 DirectXTex 的 texconv.exe，将 MHS_STANDARD 指向匹配的标准数据根目录。该目录需要拓扑与绑定表、网格模板、身体参考和材质映射表。仓库和玩家安装包均不含这套数据。
+For a source build, use this revision or later, a compatible Python x64 environment, the compiled agy_dna_compiler.exe and DirectXTex texconv.exe. [Extract the standard data ZIP](https://github.com/I-QX-I/MetaHeadStudio/releases/download/converter-1.0.1/MetaHead-Standard-Data-1.0.1.zip) at the repository root so that assets/standard/standard-files.json exists. Leave MHS_STANDARD unset for this layout or point it at the directory containing that file. The standalone data ZIP requires the updated converter. The older 1.00 developer archive predates the new collar tables.
+
+源码用户请使用本次更新后的转换程序。将[标准数据包](https://github.com/I-QX-I/MetaHeadStudio/releases/download/converter-1.0.1/MetaHead-Standard-Data-1.0.1.zip)解压到仓库根目录，确认存在 assets/standard/standard-files.json。默认路径无需设置 MHS_STANDARD。另放目录时，将它指向该清单所在文件夹。旧版 1.00 开发包不能直接读取新版颈口数据。使用便携版时无需这些配置。
+
+The portable launcher can be rebuilt using tools/build-converter-ui.ps1 on Windows with the .NET Framework C# compiler. Its source is tools/Converter.cs. Bundled component versions and licenses are listed in [Converter Notices](Converter-Notices.txt).
 
 Prepare a DCC folder containing head.dna (DNA v2.5) and the complete Maps directory. Keep the exported filenames, including Head_Basecolor.png, Head_Normal.png, Head_SRMF.png, Eyes_Color.png, Eyes_Normal.png, Eyelashes_Color.png, Teeth_Color.png and Teeth_Normal.png. Supply a square PNG for the selection card.
 

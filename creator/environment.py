@@ -4,7 +4,11 @@ import os
 import sys
 
 PROJECT = Path(__file__).resolve().parents[1]
-STANDARD = Path(os.environ.get("MHS_STANDARD",PROJECT / "assets/standard"))
+# A portable installation always uses its own tested files.
+if (PROJECT / "runtime/python314._pth").is_file():
+    for key in ("MHS_STANDARD", "TEXCONV", "METAHEAD_NATIVE_BIN"):
+        os.environ.pop(key, None)
+STANDARD = Path(os.environ.get("MHS_STANDARD") or PROJECT / "assets/standard")
 
 def native_tool(name):
     directory = os.environ.get("METAHEAD_NATIVE_BIN")

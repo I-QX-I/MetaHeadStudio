@@ -71,6 +71,20 @@ def extract_ordered_26_collar_with_normals(body_nif: Path) -> tuple[np.ndarray, 
     return b_pos[cyc_b][best_perm], inward_raw[best_perm], b_nrm[cyc_b][best_perm].astype(np.float64)
 
 
+def standard_collar(gender):
+    """Load the registered neck interface, with a fallback for older local kits."""
+    if gender not in ("male", "female"):
+        raise ValueError("Invalid collar profile")
+    file = KIT / "topology" / f"collar-{gender}.npz"
+    if not file.exists():
+        return extract_ordered_26_collar_with_normals(HIMBO_W100_NIF if gender == "male" else FEMALE_W100_NIF)
+    with np.load(file, allow_pickle=False) as table:
+        values = tuple(table[key] for key in ("position", "inward", "normal"))
+    if any(v.shape != (26, 3) or v.dtype != np.float64 or not np.isfinite(v).all() for v in values):
+        raise ValueError(f"Invalid neck parameters in {file.name}")
+    return values
+
+
 def solve_welded_head_and_subparts_v2(
     target_dna_sky: dict[str, dict],
     anchor_dna_indices: np.ndarray,
@@ -184,7 +198,7 @@ def solve_welded_head_and_subparts_v2(
             delta_fixed[f_slot] = target_collar_26[collar_order_map[int(pid_f)]] - ref_phys_pos[pid_f]
 
     if has_slope_target:
-        _, ref_cba_inward_26, _ = extract_ordered_26_collar_with_normals(FEMALE_W100_NIF)
+        _, ref_cba_inward_26, _ = standard_collar("female")
         ref_collar_26 = ref_phys_pos[collar_ordered_26]
         perim_ref = float(np.sum(np.linalg.norm(np.roll(ref_collar_26, -1, axis=0) - ref_collar_26, axis=1)))
         perim_tgt = float(np.sum(np.linalg.norm(np.roll(target_collar_26, -1, axis=0) - target_collar_26, axis=1)))
