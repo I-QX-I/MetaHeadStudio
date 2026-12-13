@@ -48,6 +48,8 @@ Use one framework option. The **Code → Download ZIP** button gives you source 
 
 Product **1.00** · Framework **3.5.50** · Converter **1.0.1**. The components have independent version numbers.
 
+[Release history](CHANGELOG.md) · [Community guidelines](CODE_OF_CONDUCT.md) · [Verify downloads and report sensitive issues](SECURITY.md)
+
 ## License and credits
 
 Original source code is covered by the [Mozilla Public License 2.0](LICENSE). [Third-party components](docs/Third-party%20notices.txt) and [converter dependencies](docs/Converter-Notices.txt) retain their respective licenses. The code license does not grant rights to the game, artwork, head packs or character data.

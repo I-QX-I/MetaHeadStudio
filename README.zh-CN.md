@@ -48,6 +48,8 @@
 
 产品 **1.00** · 框架 **3.5.50** · 转换器 **1.0.1**。各组件独立编号。
 
+[更新记录](CHANGELOG.md) · [社区行为准则](CODE_OF_CONDUCT.md) · [校验下载与反馈敏感问题](SECURITY.md)
+
 ## 许可与鸣谢
 
 项目自有源代码采用 [Mozilla Public License 2.0](LICENSE)。[第三方组件](docs/Third-party%20notices.txt)和[转换器依赖](docs/Converter-Notices.txt)沿用各自许可。源码许可不授予游戏、美术作品、头包或角色数据的使用权。

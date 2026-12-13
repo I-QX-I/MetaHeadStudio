@@ -2,6 +2,8 @@
 
 [Problem reports / 反馈问题](https://github.com/I-QX-I/MetaHeadStudio/issues/new/choose) · [Build guide / 编译指南](docs/Build.md) · [Pack checks / 头包验收](docs/Validation.md)
 
+[Community guidelines / 社区行为准则](CODE_OF_CONDUCT.md) · [Sensitive reports / 敏感问题](SECURITY.md)
+
 ## Start with the smallest reproducible case
 
 Use a separate MO2 profile and a disposable save. Report the game version and store, SKSE and Address Library versions, active framework DLL and the steps that trigger the problem. A crash before the main menu needs different evidence from a crash after pressing F2. For camera issues, include what Shift is bound to and whether Studio had been opened in that session.

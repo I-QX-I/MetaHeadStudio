@@ -99,12 +99,21 @@ class PublicContract(unittest.TestCase):
 
     def test_feedback_forms(self):
         forms = ROOT / ".github/ISSUE_TEMPLATE"
+        names = set()
+        for path in forms.glob("*.md"):
+            front = path.read_text(encoding="utf-8").split("---", 2)[1]
+            template = yaml.safe_load(front)
+            self.assertTrue(template["name"] and template["about"])
+            self.assertNotIn(template["name"], names)
+            names.add(template["name"])
         for path in forms.glob("*.yml"):
             doc = yaml.safe_load(path.read_text(encoding="utf-8"))
             if path.stem == "config":
                 self.assertTrue(doc["contact_links"])
                 continue
             self.assertTrue(doc["name"] and doc["description"] and doc["body"])
+            self.assertNotIn(doc["name"], names)
+            names.add(doc["name"])
             ids = [row["id"] for row in doc["body"] if row["type"] != "markdown"]
             self.assertEqual(len(ids), len(set(ids)))
             self.assertTrue(any(row.get("validations", {}).get("required") for row in doc["body"]))
