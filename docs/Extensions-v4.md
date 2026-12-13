@@ -39,6 +39,8 @@ Windows x64 默认对齐，使用 include/MetaHeadStudio/API.h 的 C 接口。�
 
 ## 作者回归
 
+[验证清单、模型与物理 XML / Pack validation](Validation.md) · [可复现的公开检查 / Public checks](../CONTRIBUTING.md)
+
 先验证单包，再混装男女头包、第三方包、坏包和可选依赖缺失的组合。至少检查事件回调重复注册、取消、运行中注销、切档、隐藏 HUD、切换角色、无对应部件、相机被接管和退出恢复。开发测试代码包括 tests/extension_abi.py、tests/studio_stability.h 和 tests/studio_draw_replay.h。发布前在实际游戏中单独验证扩展按钮、保存和回读。在 D3D11 后端中，若索引缓冲区映射失败，需要释放同一轮已映射的顶点缓冲区。旧版 SDK 的最小改动见 docs/imgui-dx11-map-release.patch。
 
 ## Native extensions in brief

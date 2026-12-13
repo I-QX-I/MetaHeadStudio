@@ -1,0 +1,18 @@
+name: "Feature request / 功能建议"
+description: "Suggest a player workflow, creator tool or extension capability / 玩家功能、创作工具或扩展能力"
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do? / 想解决什么问题？
+      description: Describe your workflow, where it breaks and what a good result would look like.
+      placeholder: 请描述当前操作、遇到的困难和希望看到的结果。
+    validations:
+      required: true
+  - type: textarea
+    id: compatibility
+    attributes:
+      label: Compatibility and alternatives / 兼容性与现有做法
+      description: Which mod lists, packs or extensions are affected? Would an optional plugin meet the need?

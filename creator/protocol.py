@@ -391,17 +391,17 @@ def verify_owned_files(data, ids, companion=()):
                 "File outside a head's data contract: "+rel.as_posix())
 
 
-def verify_pack(data):
+def verify_pack(data, *, fsmp_schema=None):
     data=Path(data)
     manifests=list((data/"SKSE/Plugins/MetaHeadPacks").glob("*/pack.json"))
     require(len(manifests)==1,"One manifest per distributable head")
     require(manifests[0].stat().st_size <= 4*1024**2,"Head manifest exceeds 4 MiB")
-    result=verify_head_assets(data,manifests[0])
+    result=verify_head_assets(data,manifests[0],fsmp_schema=fsmp_schema)
     verify_owned_files(data,[result["id"]],{result["plugin"]} if result["plugin"] else ())
     return result
 
 
-def verify_head_assets(data,file,records=None):
+def verify_head_assets(data,file,records=None,*,fsmp_schema=None):
     require(file.stat().st_size<=4*1024**2,"Head manifest exceeds 4 MiB")
     m=load_json_strict(file.read_text("utf8"))
     require(isinstance(m,dict) and isinstance(m.get("pack_id"),str),"Missing pack_id")
@@ -632,12 +632,16 @@ def verify_head_assets(data,file,records=None):
             with Image.open(io.BytesIO(raw)) as im:im.load()
     smp=list(((data/"meshes/MetaHeadPacks"/pid) if not standalone else data).rglob("*.xml"))
     xml_bones={}
-    for xml in smp:
-        tree=etree.parse(str(xml))
-        schema = PROJECT/"tools/schemas/hdtSMP64.xsd"
+    parser=etree.XMLParser(load_dtd=False,resolve_entities=False,no_network=True)
+    if smp:
+        schema = Path(fsmp_schema) if fsmp_schema else PROJECT/"tools/schemas/hdtSMP64.xsd"
         if not schema.is_file():
-            raise FileNotFoundError("Supply the FSMP validation schema at tools/schemas/hdtSMP64.xsd to check packs containing physics XML")
-        etree.XMLSchema(etree.parse(str(schema))).assertValid(tree)
+            raise FileNotFoundError("Physics XML needs hdtSMP64.xsd. Use --fsmp-schema with tools/check_head.py "
+                                    "or supply tools/schemas/hdtSMP64.xsd")
+        validator=etree.XMLSchema(etree.parse(str(schema),parser))
+    for xml in smp:
+        tree=etree.parse(str(xml),parser)
+        validator.assertValid(tree)
         xml_bones[xml]={x.attrib["name"] for x in tree.xpath("//*[local-name()='bone' and @name]")}
     for layer in layers.values():
         linked=[local(data,ref) for ref in layer["xml"]]
@@ -647,7 +651,7 @@ def verify_head_assets(data,file,records=None):
         for node in option.get("distance_lod",{}):
             refs=layers.get(node,{}).get("xml",[])
             for ref in refs:
-                graph=etree.parse(str(local(data,ref)))
+                graph=etree.parse(str(local(data,ref)),parser)
                 colliders=graph.xpath("//*[local-name()='per-triangle-shape' or local-name()='per-vertex-shape']/@name")
                 require(node not in colliders,"Distance LOD cannot hide a live collider "+node)
     hair_nodes=set().union(*hair_branches)

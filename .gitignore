@@ -23,3 +23,4 @@ __pycache__/
 *.7z
 *.bak
 .DS_Store
+/tools/schemas/hdtSMP64.xsd

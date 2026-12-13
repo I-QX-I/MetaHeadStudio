@@ -1,0 +1,53 @@
+name: "Game crash or compatibility / 游戏闪退与兼容问题"
+description: "Missing body, camera, opening Studio, saves or mod conflicts / 人物消失、镜头、开台、存档或冲突"
+title: "[Studio] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This report will be public. Redact names and local paths. Never attach a save, DNA or credentials.
+        反馈将公开显示。请去掉用户名和本地路径，无需上传存档、角色 DNA 或登录凭据。
+        [Troubleshooting / 排查说明](https://github.com/I-QX-I/MetaHeadStudio/blob/main/docs/Studio-3.5.50.md)
+  - type: dropdown
+    id: stage
+    attributes:
+      label: When did it happen? / 发生在哪一步？
+      options:
+        - Before the main menu / 进主菜单前
+        - Loading a save / 读档时
+        - Playing before ever opening Studio / 本次尚未打开工作台
+        - Opening Studio / 按键打开时
+        - Selecting an actor, head or part / 选人、头模或部件时
+        - Closing Studio or playing afterwards / 关闭时或关闭后游玩
+        - Other / 其他
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: Versions and installation / 版本与安装方式
+      description: Game EXE and store, SKSE, Address Library, framework DLL, mod manager, relevant head pack and plugins. Write unknown if unsure.
+      placeholder: 游戏版本与商店、SKSE、地址库、框架 DLL、模组管理器、相关头包及模组。不确定的可填未知。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps, expected and actual behavior / 复现步骤、预期与实际表现
+      description: Include frequency and player or NPC. For disappearing actors, describe whether the head, body or camera is missing.
+      placeholder: 触发顺序、出现频率、玩家或 NPC。若人物消失，请说明是头、身体还是镜头异常。
+    validations:
+      required: true
+  - type: textarea
+    id: camera
+    attributes:
+      label: Camera, hotkey and comparisons / 镜头、键位与对照结果
+      description: First or third person, Studio key, Shift binding, camera and HUD mods, PreserveCamera or extension test if tried.
+      placeholder: 第一或第三人称、呼出键、Shift 绑定、镜头和 HUD 模组、是否试过保留镜头或停用扩展。
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Redacted excerpts from the same attempt / 同次复现的脱敏日志节选
+      description: Startup — skse64.log. Opening — StudioOpen.txt if tracing was enabled. Include a matching crash excerpt when available.
+      render: text

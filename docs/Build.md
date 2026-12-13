@@ -1,5 +1,7 @@
 # Build and conversion guide / 构建与转换指南
 
+[Public checks without a game installation / 无游戏环境的公开测试](../CONTRIBUTING.md) · [Validate an existing pack / 验收已有头包](Validation.md)
+
 ## Native build
 
 Use Windows x64, Visual Studio Build Tools with Desktop development with C++, MSVC with C++23 support, the Windows SDK, CMake 3.24+ and Ninja. The script uses the CMake and Ninja tools installed with Visual Studio. The DNA compiler uses AVX2.

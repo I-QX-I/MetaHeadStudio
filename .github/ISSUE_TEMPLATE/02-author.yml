@@ -1,0 +1,31 @@
+name: "Head packs, converter or SDK / 头包、转换器与扩展"
+description: "Conversion, manifests, build errors or plugin integration / 转换、清单、编译或功能插件"
+title: "[Author] "
+labels: ["question"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area / 涉及组件
+      options:
+        - Portable converter / 便携转换器
+        - Head pack or validation / 头包或校验
+        - Native API or Papyrus / 原生扩展或脚本
+        - Build from source / 源码构建
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versions or commit / 版本或提交
+      placeholder: Framework, pack schema, converter, API, compiler or source revision
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Reproduction, expected result and actual result / 复现步骤、预期与结果
+      description: Include the smallest public example and the first error. Omit private paths, DNA and licensed source assets.
+      placeholder: 请给最小可公开示例和首条错误。无需提供私人路径、DNA 或受许可限制的素材。
+    validations:
+      required: true

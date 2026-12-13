@@ -1,5 +1,7 @@
 # MetaHead Converter 1.0.1
 
+[Download 1.0.1 / 下载便携版](https://github.com/I-QX-I/MetaHeadStudio/releases/download/converter-1.0.1/MetaHead-Converter-1.0.1-Windows-x64.zip) · [Validate a head pack / 检查头包](Validation.md)
+
 ## 中文
 
 适用于 Windows 10/11 x64、支持 AVX2 的处理器。窗口使用系统的 .NET Framework 4.8。便携版已带编译器、标准数据、Python 环境和贴图工具。转换在本机完成，无需安装游戏或联网。
@@ -44,4 +46,4 @@ DCC/
 ./runtime/python.exe -B -X utf8 -u creator/convert.py D:\Example\DCC D:\Example\River.zip --id river-head --prefix River --gender female --name River --author Example --portrait D:\Example\portrait.png
 ```
 
-[Source and license / 源码与许可](https://github.com/I-QX-I/MetaHeadStudio/tree/converter-1.0.1) · [Game framework / 游戏框架](https://github.com/I-QX-I/MetaHeadStudio/releases/tag/v1.00)
+[Source and license / 源码与许可](https://github.com/I-QX-I/MetaHeadStudio/tree/converter-1.0.1) · [Game framework / 游戏框架](https://github.com/I-QX-I/MetaHeadStudio/releases/tag/v1.00-3.5.50)

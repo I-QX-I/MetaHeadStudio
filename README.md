@@ -1,43 +1,53 @@
-# MetaHead Studio
+<h1 align="center">MetaHead Studio</h1>
+<p align="center">
+  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="https://github.com/I-QX-I/MetaHeadStudio/releases/tag/v1.00-3.5.50">3.5.50 prerelease</a> · <a href="https://github.com/I-QX-I/MetaHeadStudio/releases/tag/v1.00">3.5.49 stable</a> · <a href="https://github.com/I-QX-I/MetaHeadStudio/issues/new/choose">Get help</a>
+</p>
 
-[简体中文](README.zh-CN.md) · [3.5.50 prerelease](https://github.com/I-QX-I/MetaHeadStudio/releases/tag/v1.00-3.5.50) · [Previous release](https://github.com/I-QX-I/MetaHeadStudio/releases/tag/v1.00) · [Build and conversion guide](docs/Build.md)
+Give your player or a nearby NPC a new head in **Skyrim Special Edition**. Try a hairstyle, adjust facial features, makeup and portrait lighting, then compare the result with the original character. Each character keeps a separate appearance. The framework adapts the neck and skin to the receiving character.
 
-MetaHead Studio lets you change the head of your player character or a nearby NPC in **Skyrim Special Edition for Windows**. Choose a head, adjust the face, try a hairstyle and compare the result with the original character in the same scene. You can restore each character separately.
+<p align="center">
+  <a href="https://github.com/I-QX-I/MetaHeadStudio/releases/download/v1.00-3.5.50/MetaHead-Female-1.0.11.zip"><img src="docs/images/default-female.png" width="38%" alt="Default female head with a short auburn bob"></a>
+  <a href="https://github.com/I-QX-I/MetaHeadStudio/releases/download/v1.00-3.5.50/MetaHead-Male-1.0.14.zip"><img src="docs/images/default-male.png" width="38%" alt="Default male head with swept hair and a short beard"></a>
+  <br>
+  <sub>Default head pack previews · Select a portrait to download its MO2 ZIP</sub>
+</p>
 
-## Playing
+## Choose your download
 
-1. Install SKSE64 and Address Library for your game executable and storefront. Install the Microsoft Visual C++ x64 runtime. Faster HDT-SMP is optional for supported hair physics.
-2. Install the framework and at least one compatible head pack using Mod Organizer 2. Enable the framework plugin and your chosen packs. Choose the interface language and shortcut in the installer.
-3. Launch through SKSE. Open Studio with the shortcut you selected, pick a character and choose a head. You can change the shortcut under Settings.
-4. Hold the comparison control for a temporary preview. Choose **Original Head** to restore the selected character. Finish editing and save in game.
+**3.5.50 is a prerelease.** It adds camera and input recovery, compatibility settings and extension events. Offline checks passed. Test on a separate save in your own mod list. [Release notes and checksums](https://github.com/I-QX-I/MetaHeadStudio/releases/tag/v1.00-3.5.50) · [Previous stable packages](https://github.com/I-QX-I/MetaHeadStudio/releases/tag/v1.00)
 
-The in-game tools cover facial sculpting, ear angle, hair placement and color, eyes, makeup layers, portrait lighting and thumbnails. The runtime adapts the neck and skin to the receiving character. Check the result with your own body, lighting and outfit combination.
+| What you want to do | Download |
+| --- | --- |
+| Install for the first time | [Full framework 3.5.50](https://github.com/I-QX-I/MetaHeadStudio/releases/download/v1.00-3.5.50/MetaHeadStudio-1.00-Framework-3.5.50.zip) and at least one head pack |
+| Upgrade an existing 1.00 installation | [DLL-only overlay](https://github.com/I-QX-I/MetaHeadStudio/releases/download/v1.00-3.5.50/MetaHeadStudio-3.5.50-DLL-only.zip) after your current framework |
+| Add the default heads | [Female 1.0.11](https://github.com/I-QX-I/MetaHeadStudio/releases/download/v1.00-3.5.50/MetaHead-Female-1.0.11.zip) · [Male 1.0.14](https://github.com/I-QX-I/MetaHeadStudio/releases/download/v1.00-3.5.50/MetaHead-Male-1.0.14.zip) |
+| Convert your own MetaHuman DCC export | [Portable converter 1.0.1](https://github.com/I-QX-I/MetaHeadStudio/releases/download/converter-1.0.1/MetaHead-Converter-1.0.1-Windows-x64.zip) · [Required files](docs/Converter.md) |
+| Develop an integration | [API and examples](docs/Extensions-v4.md) · [Source build](docs/Build.md) |
 
-## Converting a head
+Use one framework option. The **Code → Download ZIP** button gives you source files. Players only need the release packages above.
 
-[Download MetaHead Converter 1.0.1 for Windows x64](https://github.com/I-QX-I/MetaHeadStudio/releases/download/converter-1.0.1/MetaHead-Converter-1.0.1-Windows-x64.zip) · [Quick start](docs/Converter.md)
+## First session
 
-Extract the entire ZIP, run **MetaHead Converter.exe**, select your completed MetaHuman DCC export’s head.dna and a square PNG portrait, then save an MO2 ZIP. The portable package includes the standard data, compiler, Python runtime and texture utility. It works offline on an AVX2-capable PC. The window uses .NET Framework 4.8.
+1. Use Windows x64, Skyrim Special Edition and the SKSE64 and Address Library builds matching your executable and storefront. Install the Microsoft Visual C++ x64 runtime. Faster HDT-SMP is optional for supported hair physics.
+2. Install the ZIPs in Mod Organizer 2. Enable **MetaHeadStudioParts.esp** and the packs you want. Choose the installer language and shortcut. Existing users can keep their previous shortcut.
+3. Launch through SKSE64. Let the camera settle, then press **F2** by default. Aim at an NPC to start with them, or select a nearby character in the top-left roster. Clear the crosshair to start on yourself.
+4. Choose a head. Hold the comparison button to preview the original. Select **Original Head** to restore that character. Finish editing, save in a new slot and check again after loading.
 
-For source builds, [download the standard data separately](https://github.com/I-QX-I/MetaHeadStudio/releases/download/converter-1.0.1/MetaHead-Standard-Data-1.0.1.zip) and follow the [build guide](docs/Build.md#convert-a-completed-export).
+**For a missing body or a camera conflict**, try [Preserve Camera](https://github.com/I-QX-I/MetaHeadStudio/releases/download/v1.00-3.5.50/Optional-PreserveCamera.zip) in third person. **For a crash when opening Studio**, see [the trace and recovery guide](docs/Studio-3.5.50.md). Use one optional settings overlay at a time. [Report a problem](https://github.com/I-QX-I/MetaHeadStudio/issues/new/choose) with your versions and the shortest steps that reproduce it.
 
-## Developing extensions
+## Build and extend
 
-- [Native API](include/MetaHeadStudio/API.h) and [C, C++ and Papyrus examples](examples/sdk)
-- [Papyrus declarations](assets/papyrus/MetaHeadStudio.psc)
-- [Pack format](tools/schemas/metahead-pack-7.schema.json) and [expression channels](tools/schemas/metahead-channels-1.json)
-- [Runtime](src/metahead-framework) and [offline tests](tests)
+[![Public checks](https://github.com/I-QX-I/MetaHeadStudio/actions/workflows/public-checks.yml/badge.svg)](https://github.com/I-QX-I/MetaHeadStudio/actions/workflows/public-checks.yml)
 
-Product **1.00** · Framework **3.5.50** · Pack format **metahead-pack/7**. Product, framework and pack versions are tracked independently.
+| Interface | Current contract |
+| --- | --- |
+| Native SKSE plugins | [C header](include/MetaHeadStudio/API.h) · [C and C++ examples](examples/sdk) · [V4 events](docs/Extensions-v4.md). V1–V3 remain available. |
+| Papyrus | [Declarations](assets/papyrus/MetaHeadStudio.psc) · [Example script](examples/sdk/papyrus/MHSAuthorDemo.psc) |
+| Independent head packs | [Pack /7 schema](tools/schemas/metahead-pack-7.schema.json) · [Expression channels](tools/schemas/metahead-channels-1.json) · [Validate a pack](docs/Validation.md). The runtime also reads /6. |
+| Framework source | [Runtime](src/metahead-framework) · [Offline tests](tests) · [Test coverage](docs/Validation.md) · [Contributing](CONTRIBUTING.md) |
 
-## License
+Product **1.00** · Framework **3.5.50** · Converter **1.0.1**. The components have independent version numbers.
 
-The project's original source files are covered by the [Mozilla Public License 2.0](LICENSE).
+## License and credits
 
-This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-[Third-party components](docs/Third-party%20notices.txt) retain their own licenses. The code license does not grant rights to game assets, character data or artwork.
-
-## Compatibility and extensions
-
-[Candidate 3.5.50 compatibility notes](docs/Studio-3.5.50.md) · [Versioned native extension API](docs/Extensions-v4.md) · [C header](include/MetaHeadStudio/API.h) · [Optional SKSE example](examples/sdk/studio_inspector.cpp). Offline checks passed. In-game verification on individual mod lists is still pending. Test on a separate save.
+Original source code is covered by the [Mozilla Public License 2.0](LICENSE). [Third-party components](docs/Third-party%20notices.txt) and [converter dependencies](docs/Converter-Notices.txt) retain their respective licenses. The code license does not grant rights to the game, artwork, head packs or character data.
