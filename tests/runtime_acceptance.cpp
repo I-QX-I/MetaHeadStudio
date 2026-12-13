@@ -230,7 +230,9 @@ void checkStudioVisibility() {
         std::function<void()> onUpdate;
         bool IsInFreeCameraMode() const { return view==View::free; }
         bool IsInFirstPerson() const { return view==View::first; }
-        bool Available() const { return true; }
+        bool available=true;
+        bool Available() const { return available; }
+        bool Restorable(View state) const { return available && metahead::MayRestoreView(state,View::first,View::third,View::free); }
         View Current() const { return view; }
         View Third() const { return View::third; }
         View Free() const { return View::free; }
@@ -280,6 +282,28 @@ void checkStudioVisibility() {
             preview.Close(static_cast<Camera*>(nullptr));
             check(body.hidden==(original==View::first) && !preview.models.body.node && !preview.models.arms.node,
                 "Load cleanup with missing roots and camera releases old models");
+
+            // A POV transition can interrupt a paused frame before the close request runs.
+            pc={&body,&arms};
+            cam={original,original};
+            preview.Open(cam);
+            check(preview.StartFrame(cam,&pc,false),"NPC preview setup");
+            preview.FinishFrame(&pc,false);
+            cam.view=View::foreign;
+            check(!preview.StartFrame(cam,&pc,false) && body.hidden==(original==View::first) &&
+                arms.hidden==(original!=View::first),"Camera takeover leaked hidden roots into gameplay");
+            preview.Close(&cam);
+            check(cam.view==View::foreign,"Took over another camera on abort");
+            cam={original,original};
+            preview.Open(cam);
+            check(preview.StartFrame(cam,&pc,true) && cam.updates==0,"Re-entrant camera update during warmup");
+            pc.body=nullptr;
+            check(!preview.StartFrame(cam,&pc,true) && !preview.models.body.node && !preview.models.arms.node,
+                "Unloaded player retained visibility changes");
+            cam.available=false;
+            auto priorView=cam.view;
+            preview.Close(&cam);
+            check(cam.view==priorView,"Close reselected a removed camera state");
 
             // Pre-load may interrupt the first frame before player warmup finishes.
             // The next game's first F2 opens on its own models and incoming camera.
@@ -729,6 +753,11 @@ void replay() {
     check(shortcut(Device::Keyboard,0x3c)==Action::OpenStudio && shortcut(Device::Keyboard,0x3c,false)==Action::None &&
           shortcut(Device::Keyboard,0x3c,true,true)==Action::None && shortcut(Device::Mouse,0x3c)==Action::None,
           "default Studio key is keyboard-only on press with matching modifiers");
+    for (auto code:{0x2au,0x36u}) for (bool down:{false,true}) for (bool shift:{false,true})
+        check(config.GameplayButton(TestButton{Device::Keyboard,code,down},Device::Keyboard,false,false,shift)==Action::None,
+            "Shift alone must pass to the game");
+    check(shortcut(Device::Keyboard,0x57)==Action::None,"Missing INI must not capture F11");
+    config.enableQuickFunctionKeys=true;
     config.studioHotkeyDIK=0x20;
     config.studioHotkeyCtrl=true;
     check(shortcut(Device::Gamepad,0x20,true,true)==Action::None && shortcut(Device::Keyboard,0x20,true,true)==Action::OpenStudio &&
@@ -1119,6 +1148,9 @@ static int checkCosaveCapacity(const fs::path& fixture) {
     return 0;
 }
 
+#include "studio_stability.h"
+#include "studio_draw_replay.h"
+
 static void checkProtocolAndSafetyHardening() {
     using namespace metahead_fw;
     PackRegistryEntry parsed{};
@@ -1128,6 +1160,16 @@ static void checkProtocolAndSafetyHardening() {
           why.find("zero byte") != std::string::npos, "Manifest terminator hid trailing data");
     check(!ParseSinglePackJson(std::string("{\"author\":\"") + char(0xff) + "\"}", parsed, "a", &why) &&
           why.find("syntax") != std::string::npos, "Invalid author text reached the registry");
+    check(!ParseSinglePackJson(R"({"pack_id":"good\u0000bad"})",parsed,"a",&why) && why.find("zero byte")!=why.npos,
+        "Escaped zero truncated pack id");
+    check(!ParseSinglePackJson(R"({"a\u0000b":7})",parsed,"a",&why) && why.find("zero byte")!=why.npos,"Escaped zero in key");
+    check(!ParseSinglePackJson("\xEF\xBB\xBF" R"({"schema":"metahead-pack/7","pack_id":"test","requires":{"future":true}})",
+        parsed,"test",&why) && why.find("Unknown mandatory")!=why.npos,"Unknown mandatory requirement or BOM");
+    ActorCustomizationState state{};
+    state.browOpacity=.67f;
+    for (const auto& corrupt:std::vector<std::string>{R"({"name":"a\u0000b"})","{\"a\":0,\"a\":1}",
+            std::string("{}")+'\0'+"z",std::string("{\"a\":\"")+char(0xff)+"\"}"})
+        check(!DeserializeActorStateFromJson(corrupt,state,why) && state.browOpacity==.67f,"Invalid preset changed actor");
     // Deeply nested JSON must fail cleanly without overflowing the stack.
     {
         std::string deep(120000, '[');
@@ -1578,6 +1620,10 @@ int wmain(int argc,wchar_t** argv) try {
     if (argc==4 && std::wstring_view(argv[1])==L"--actor-neck") return checkActorNecks(argv[2],argv[3]);
     if (argc==4 && std::wstring_view(argv[1])==L"--ear-aperture") { ReplayEarAperture(argv[2],argv[3]); return 0; }
     if (argc==4 && std::wstring_view(argv[1])==L"--neck-stream") return checkNeckPoseStream(argv[2],argv[3]);
+    if (argc==2 && std::wstring_view(argv[1])==L"--studio-render-recovery") {
+        checkStudioDrawDelivery();
+        return 0;
+    }
     if (argc==2 && std::wstring_view(argv[1])==L"--studio-shader-stages") {
         verifyStudioShaderStages();
         return 0;
@@ -1621,6 +1667,7 @@ int wmain(int argc,wchar_t** argv) try {
     if ((argc==12 || argc==13) && std::wstring_view(argv[1])==L"--author-materials")
         return dumpSkinMaterials(argv,true,argc==13 ? std::wstring_view(argv[12]) : std::wstring_view{});
     check(argc>=4,"runtime_acceptance <Data dir> <expected pack count> <expected rejects> [gpu output directory]");
+    checkStabilityAndEvents();
     checkProtocolAndSafetyHardening();
     checkAssetStreamReads();
     replay();

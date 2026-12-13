@@ -67,6 +67,33 @@ typedef struct MHS_API3 {
     uint64_t capabilities;
 } MHS_API3;
 
+enum { MHS_ABI_V4=4, MHS_CAP_STUDIO_EVENTS=8 };
+enum MHS_EventKind {
+    MHS_STUDIO_OPENED=1, MHS_TARGET_CHANGED=2, MHS_STUDIO_CLOSED=4, MHS_ALL_STUDIO_EVENTS=7
+};
+enum MHS_EventFlag { MHS_PRESERVE_CAMERA=1 };
+/* Observational events on the game thread, outside Studio locks. The reference
+   is a FormID, never a pointer. Session is transient. A load can cancel a
+   session without a close notification. Do not retain actor IDs across saves.
+   Callbacks may submit requests. Do not block, change menus or throw here.
+   The event pointer expires on return. Unsubscribe before freeing context.
+   If busy, retry after the callback returns. */
+typedef struct MHS_Event {
+    uint32_t size, kind, actor, flags;
+    uint64_t session;
+} MHS_Event;
+typedef void (*MHS_EventCallback)(const MHS_Event* event,void* context);
+typedef struct MHS_Subscription {
+    uint32_t size, mask;
+    MHS_EventCallback receive;
+    void* context;
+} MHS_Subscription;
+typedef struct MHS_API4 {
+    MHS_API3 v3;
+    uint32_t (*subscribe)(const MHS_Subscription* subscription,uint64_t* token);
+    uint32_t (*unsubscribe)(uint64_t token);
+} MHS_API4;
+
 #ifdef __cplusplus
 }
 #endif

@@ -24,6 +24,7 @@
     },
     "requires": {
       "type": "object",
+      "additionalProperties": false,
       "description": "Optional forward-compatibility contract checked by the framework before accepting this pack.",
       "properties": {
         "framework": {

@@ -1,6 +1,6 @@
 # MetaHead Studio
 
-[简体中文](README.zh-CN.md) · [Downloads](https://github.com/I-QX-I/MetaHeadStudio/releases/tag/v1.00) · [Build and conversion guide](docs/Build.md)
+[简体中文](README.zh-CN.md) · [3.5.50 prerelease](https://github.com/I-QX-I/MetaHeadStudio/releases/tag/v1.00-3.5.50) · [Previous release](https://github.com/I-QX-I/MetaHeadStudio/releases/tag/v1.00) · [Build and conversion guide](docs/Build.md)
 
 MetaHead Studio lets you change the head of your player character or a nearby NPC in **Skyrim Special Edition for Windows**. Choose a head, adjust the face, try a hairstyle and compare the result with the original character in the same scene. You can restore each character separately.
 
@@ -28,7 +28,7 @@ For source builds, [download the standard data separately](https://github.com/I-
 - [Pack format](tools/schemas/metahead-pack-7.schema.json) and [expression channels](tools/schemas/metahead-channels-1.json)
 - [Runtime](src/metahead-framework) and [offline tests](tests)
 
-Product **1.00** · Framework **3.5.49** · Pack format **metahead-pack/7**. Product, framework and pack versions are tracked independently.
+Product **1.00** · Framework **3.5.50** · Pack format **metahead-pack/7**. Product, framework and pack versions are tracked independently.
 
 ## License
 
@@ -37,3 +37,7 @@ The project's original source files are covered by the [Mozilla Public License 2
 This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 [Third-party components](docs/Third-party%20notices.txt) retain their own licenses. The code license does not grant rights to game assets, character data or artwork.
+
+## Compatibility and extensions
+
+[Candidate 3.5.50 compatibility notes](docs/Studio-3.5.50.md) · [Versioned native extension API](docs/Extensions-v4.md) · [C header](include/MetaHeadStudio/API.h) · [Optional SKSE example](examples/sdk/studio_inspector.cpp). Offline checks passed. In-game verification on individual mod lists is still pending. Test on a separate save.

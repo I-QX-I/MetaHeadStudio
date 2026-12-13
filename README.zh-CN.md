@@ -1,6 +1,6 @@
 # MetaHead Studio
 
-[English](README.md) · [下载](https://github.com/I-QX-I/MetaHeadStudio/releases/tag/v1.00) · [构建与转换](docs/Build.md)
+[English](README.md) · [下载 3.5.50 预发布版](https://github.com/I-QX-I/MetaHeadStudio/releases/tag/v1.00-3.5.50) · [上一版](https://github.com/I-QX-I/MetaHeadStudio/releases/tag/v1.00) · [构建与转换](docs/Build.md)
 
 MetaHead Studio 让你在 Windows 版《上古卷轴 5》特别版里为玩家和附近的 NPC 更换头模。你可以在同一场景下调整五官、耳廓开合、发型贴合与发色，搭配眼睛和分层妆容，设置人像灯光并拍摄缩略图。每个角色都能单独恢复原貌。
 
@@ -28,6 +28,10 @@ MetaHead Studio 让你在 Windows 版《上古卷轴 5》特别版里为玩家�
 - [头包格式](tools/schemas/metahead-pack-7.schema.json)与[表情通道](tools/schemas/metahead-channels-1.json)
 - [框架源码](src/metahead-framework)与[离线测试](tests)
 
-产品版本 **1.00**，框架版本 **3.5.49**，头包协议 **metahead-pack/7**。三者独立编号。
+产品版本 **1.00**，框架版本 **3.5.50**，头包协议 **metahead-pack/7**。三者独立编号。
 
 项目自有源码使用 [MPL 2.0](LICENSE)。[第三方组件](docs/Third-party%20notices.txt)沿用各自许可。源码许可不授予游戏资源、角色数据或美术作品的使用权。
+
+## 兼容模式和功能扩展
+
+[3.5.50 候选版安装与排查](docs/Studio-3.5.50.md) · [头包要求与 V4 扩展接口](docs/Extensions-v4.md) · [C 接口](include/MetaHeadStudio/API.h) · [可选扩展示例](examples/sdk/studio_inspector.cpp)。本版已通过离线检查，仍需在实际整合包中验证。建议先在独立存档里测试。

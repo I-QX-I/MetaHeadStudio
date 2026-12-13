@@ -61,7 +61,7 @@ inline bool ReadSmallTextFile(const fs::path& path, std::size_t limit, std::stri
 inline constexpr std::string_view kLegacyPackSchema = "metahead-pack/6";
 // Framework release the pack "requires" block is compared with. plugin_main.cpp
 // static_asserts that it equals the VERSION file used for the DLL resource.
-inline constexpr std::array<int, 3> kFrameworkReleaseVersion{ 3, 5, 49 };
+inline constexpr std::array<int, 3> kFrameworkReleaseVersion{ 3, 5, 50 };
 
 inline constexpr bool helgenIntroBlocksStudio(unsigned stage, bool wearingPlayerCuffs, bool inQuestScene,
     bool scriptedControls, bool seated) noexcept {
@@ -3519,6 +3519,7 @@ struct StudioUiSnapshot {
     int                              cameraPreset = 2; // 0=特写 1=头部 2=头肩(default) 3=半身
     bool                             leftDragTurnsHead = true;
     bool                             poseLocked = false;
+    bool                             preserveCamera = false;
     std::uint32_t                    studioPreviewExpr = 0;
     float                            studioHeadYawDeg = 0.0f;
     float                            studioHeadPitchDeg = 0.0f;
@@ -4287,6 +4288,13 @@ inline bool ParsePackEntryValue(
     if (item.HasMember("requires")) {
         const auto& req = item["requires"];
         if (!req.IsObject()) return fail("'requires' must be an object");
+        // The top level remains extensible. A mandatory condition we cannot
+        // interpret cannot safely be treated as satisfied.
+        for (auto m=req.MemberBegin(); m!=req.MemberEnd(); ++m) {
+            const std::string_view key(m->name.GetString(),m->name.GetStringLength());
+            if (key!="framework" && key!="features")
+                return fail("Unknown mandatory requirement: "+std::string(key.substr(0,96)));
+        }
         if (req.HasMember("framework")) {
             if (!req["framework"].IsString()) return fail("requires.framework must be a \"major.minor.patch\" string");
             const std::string text(req["framework"].GetString(), req["framework"].GetStringLength());
@@ -4617,9 +4625,12 @@ inline const char* InspectJsonShape(const rapidjson::Value& root, bool rejectDup
         stack.pop_back();
         if (++values > maxValues) return "JSON has too many values";
         if (item.depth > maxDepth) return "JSON nesting is deeper than 64 levels";
+        if (item.value->IsString() && std::memchr(item.value->GetString(),0,item.value->GetStringLength()))
+            return "JSON string contains a zero byte";
         if (item.value->IsObject()) {
             keys.clear();
             for (auto m = item.value->MemberBegin(); m != item.value->MemberEnd(); ++m) {
+                if (std::memchr(m->name.GetString(),0,m->name.GetStringLength())) return "JSON key contains a zero byte";
                 keys.emplace_back(m->name.GetString(), m->name.GetStringLength());
                 stack.push_back({ &m->value, item.depth + 1 });
             }
@@ -4653,7 +4664,9 @@ inline bool ParseSinglePackJson(
         if (outRejectReason) *outRejectReason = "Unexpected zero byte in pack.json";
         return false;
     }
-    doc.Parse<rapidjson::kParseIterativeFlag | rapidjson::kParseValidateEncodingFlag>(jsonText.c_str(), jsonText.size());
+    std::string_view bytes=jsonText;
+    if (bytes.starts_with("\xEF\xBB\xBF")) bytes.remove_prefix(3);
+    doc.Parse<rapidjson::kParseIterativeFlag | rapidjson::kParseValidateEncodingFlag>(bytes.data(),bytes.size());
     if (doc.HasParseError() || !doc.IsObject()) {
         if (outRejectReason) *outRejectReason = "Malformed JSON syntax in pack.json";
         return false;
@@ -6052,8 +6065,14 @@ inline bool DeserializeActorStateFromJson(
     bool allowActorOrigBackup = false)
 {
     rapidjson::Document d;
-    d.Parse<rapidjson::kParseIterativeFlag>(jsonText.c_str());
-    if (d.HasParseError() || !d.IsObject()) {
+    std::string_view bytes=jsonText;
+    if (bytes.starts_with("\xEF\xBB\xBF")) bytes.remove_prefix(3);
+    if (bytes.size()>kMaxPackJsonBytes || bytes.find('\0')!=std::string_view::npos) {
+        outErr="Invalid preset length or zero byte";
+        return false;
+    }
+    d.Parse<rapidjson::kParseIterativeFlag | rapidjson::kParseValidateEncodingFlag>(bytes.data(),bytes.size());
+    if (d.HasParseError() || !d.IsObject() || InspectJsonShape(d,true)) {
         outErr = "Failed to parse preset JSON";
         return false;
     }
@@ -7011,7 +7030,11 @@ struct FrameworkConfig {
 
     bool          enableSMF3Integration = true;
     bool          enableHelmetHairOcclusion = true;
-    bool          enableQuickFunctionKeys = true;
+    bool          enableQuickFunctionKeys = false; // same as the shipped INI when missing
+    bool          preserveCamera = false;
+    bool          enableBtps = false;
+    bool          traceStudioOpen = false;
+    bool          enableStudioExtensions = true;
     // Registers rebuilt head parts with the scene's light/shadow lists like the
     // game's own head-part attach. Off only for diagnosis.
     bool          enableSceneLightRegistration = true;
@@ -7037,7 +7060,25 @@ struct FrameworkConfig {
         return (constrainedRam || constrainedVram) ? 1024u : 2048u;
     }
 
+    void LoadCompatibility(std::string_view text) {
+        // A separate mod may override only compatibility settings, never bindings,
+        // resolution, language or a user's stored choices.
+        if (text.empty() || text.size()>4096 || text.find('\0')!=std::string_view::npos) return;
+        FrameworkConfig tmp;
+        tmp.preserveCamera=preserveCamera;
+        tmp.enableBtps=enableBtps;
+        tmp.traceStudioOpen=traceStudioOpen;
+        tmp.enableStudioExtensions=enableStudioExtensions;
+        tmp.LoadFromText(text);
+        preserveCamera=tmp.preserveCamera;
+        enableBtps=tmp.enableBtps;
+        traceStudioOpen=tmp.traceStudioOpen;
+        enableStudioExtensions=tmp.enableStudioExtensions;
+    }
+
     void LoadFromText(std::string_view text) {
+        if (text.starts_with("\xEF\xBB\xBF")) text.remove_prefix(3);
+        if (text.find('\0')!=std::string_view::npos || text.size()>256u*1024u) return;
         const auto previousHotkey=ToHotkeyBinding();
         std::istringstream iss{ std::string(text) };
         std::string line;
@@ -7069,6 +7110,10 @@ struct FrameworkConfig {
                 else if (k == "EnableSMF3Integration") enableSMF3Integration = parseBool(v);
                 else if (k == "EnableHelmetHairOcclusion") enableHelmetHairOcclusion = parseBool(v);
                 else if (k == "EnableQuickFunctionKeys") enableQuickFunctionKeys = parseBool(v);
+                else if (k == "PreserveGameCamera") preserveCamera = parseBool(v);
+                else if (k == "EnableBTPSIntegration") enableBtps = parseBool(v);
+                else if (k == "TraceStudioOpen") traceStudioOpen = parseBool(v);
+                else if (k == "EnableStudioExtensions") enableStudioExtensions = parseBool(v);
                 else if (k == "EnableSceneLightRegistration") enableSceneLightRegistration = parseBool(v);
                 else if (k == "SkinComposeResolution") {
                     if (v == "Auto" || v == "auto" || v == "AUTO" || v == "0") skinComposeResolution = 0u;

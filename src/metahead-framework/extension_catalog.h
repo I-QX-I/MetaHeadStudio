@@ -4,8 +4,95 @@
 #include <mutex>
 
 namespace metahead_sdk {
+// Fixed slots keep dispatch allocation-free. Look up a token immediately
+// before invoking it, since an earlier callback may remove other listeners.
+class StudioEvents {
+    struct Listener {
+        uint64_t token{};
+        MHS_Subscription hook{};
+        bool running{}, faulted{};
+    };
+    std::mutex mutex_;
+    std::array<Listener,64> listeners_{};
+    uint64_t next_=uint64_t{1}<<63; // disjoint from action tokens
+public:
+    uint32_t Add(const MHS_Subscription* input,uint64_t* token) {
+        if (!token) return MHS_BAD_ARGUMENT;
+        *token=0;
+        if (!input || input->size!=sizeof(MHS_Subscription) || !input->mask ||
+            (input->mask & ~uint32_t(MHS_ALL_STUDIO_EVENTS)) || !input->receive) return MHS_BAD_ARGUMENT;
+        std::lock_guard guard(mutex_);
+        Listener* free=nullptr;
+        for (auto& e:listeners_) {
+            if (!e.token) { if (!free) free=&e; continue; }
+            if (e.hook.receive==input->receive && e.hook.context==input->context) return MHS_BAD_ARGUMENT;
+        }
+        if (!free) return MHS_BUSY;
+        *free={next_++,*input};
+        *token=free->token;
+        return MHS_OK;
+    }
+    uint32_t Remove(uint64_t token) {
+        if (!token) return MHS_NOT_FOUND;
+        std::lock_guard guard(mutex_);
+        for (auto& e:listeners_) if (e.token==token) {
+            if (e.running) return MHS_BUSY;
+            e={};
+            return MHS_OK;
+        }
+        return MHS_NOT_FOUND;
+    }
+    unsigned Emit(const MHS_Event& event) {
+        std::array<uint64_t,64> snapshot{};
+        {
+            std::lock_guard guard(mutex_);
+            for (size_t i=0;i<listeners_.size();++i) {
+                const auto& e=listeners_[i];
+                if (!e.running && !e.faulted && (e.hook.mask & event.kind)) snapshot[i]=e.token;
+            }
+        }
+        unsigned faults=0;
+        for (size_t i=0;i<snapshot.size();++i) if (snapshot[i]) {
+            MHS_Subscription hook;
+            auto& e=listeners_[i];
+            {
+                std::lock_guard guard(mutex_);
+                if (e.token!=snapshot[i] || e.running || e.faulted) continue;
+                e.running=true;
+                hook=e.hook;
+            }
+            bool failed=false;
+            try { const auto copy=event; hook.receive(&copy,hook.context); }
+            catch (...) { failed=true; ++faults; }
+            std::lock_guard guard(mutex_);
+            e.faulted=failed;
+            e.running=false;
+        }
+        return faults;
+    }
+};
+
+struct SessionEvents {
+    uint64_t session=0;
+    uint32_t actor=0;
+    unsigned Update(StudioEvents& events,uint64_t current,uint32_t selected,bool preserve) {
+        if (!current || !selected || (session==current && actor==selected)) return 0;
+        const uint32_t kind=session==current ? MHS_TARGET_CHANGED : MHS_STUDIO_OPENED;
+        session=current;
+        actor=selected;
+        return events.Emit({sizeof(MHS_Event),kind,selected,preserve ? uint32_t(MHS_PRESERVE_CAMERA) : 0u,current});
+    }
+    unsigned Close(StudioEvents& events,bool preserve) {
+        const auto previous=*this;
+        *this={};
+        if (!previous.session) return 0;
+        return events.Emit({sizeof(MHS_Event),MHS_STUDIO_CLOSED,previous.actor,
+            preserve ? uint32_t(MHS_PRESERVE_CAMERA) : 0u, previous.session});
+    }
+};
+
 class StudioActions {
-    struct Entry { uint64_t token; MHS_Action action; bool running; };
+    struct Entry { uint64_t token; MHS_Action action; bool running; bool faulted=false; };
     std::mutex mutex_;
     std::vector<Entry> entries_;
     uint64_t next_=1;
@@ -37,7 +124,7 @@ public:
     }
     void Snapshot(std::vector<std::pair<uint64_t,std::string>>& list) {
         std::lock_guard guard(mutex_);
-        for (auto& e:entries_) list.emplace_back(e.token,e.action.label);
+        for (auto& e:entries_) if (!e.faulted) list.emplace_back(e.token,e.action.label);
     }
     uint32_t Invoke(uint64_t token,uint32_t actor) {
         MHS_Action action{};
@@ -46,13 +133,17 @@ public:
             auto it=std::find_if(entries_.begin(),entries_.end(),[&](auto& e){return e.token==token;});
             if (it==entries_.end()) return MHS_NOT_FOUND;
             if (it->running) return MHS_BUSY;
+            if (it->faulted) return MHS_INTERNAL_ERROR;
             it->running=true;
             action=it->action;
         }
         uint32_t result=MHS_OK;
         try { action.run(actor,action.context); } catch (...) { result=MHS_INTERNAL_ERROR; }
         std::lock_guard guard(mutex_);
-        for (auto& e:entries_) if (e.token==token) e.running=false;
+        for (auto& e:entries_) if (e.token==token) {
+            e.running=false;
+            e.faulted=result==MHS_INTERNAL_ERROR;
+        }
         return result;
     }
 };

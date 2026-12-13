@@ -36,6 +36,21 @@ cmake --build build/dna --config Release
 $env:METAHEAD_NATIVE_BIN = (Resolve-Path build/dna/Release).Path
 ```
 
+### Candidate 3.5.50
+
+Before building this candidate, check the DX11 backend in your local SDK. If its failed index-buffer Map returns immediately after a successful vertex-buffer Map, apply [the small cleanup patch](imgui-dx11-map-release.patch) in the SDK root. Skip it when the equivalent Unmap is already present. The patch targets the tested ImGui layout. Inspect any context mismatches for other versions. Use an isolated copy of the SDK for testing.
+
+在本地 SDK 副本中检查 imgui/backends/imgui_impl_dx11.cpp。如果索引缓冲区映射失败时直接返回、没有释放这次映射的顶点缓冲区，先在 SDK 根目录应用上面的补丁。已有相同清理逻辑时可跳过。扩展实例与测试使用以下命令，需 Python 3 和上面列出的本地依赖。测试使用离线 D3D11 和进程内接口。实机验证见[安装说明](Studio-3.5.50.md)和[扩展协议](Extensions-v4.md)。
+
+```powershell
+./tools/build-native.ps1 -Targets @('MetaHeadFramework','MetaHeadStudioInspector','runtime_acceptance','sdk_client_acceptance')
+./build/native/bin/sdk_client_acceptance.exe (Resolve-Path ./build/native/bin/MetaHeadFramework.dll).Path
+python tests/extension_abi.py ./build/native/bin/MetaHeadFramework.dll
+./build/native/bin/runtime_acceptance.exe --studio-render-recovery
+./build/native/bin/runtime_acceptance.exe --studio-visibility
+./build/native/bin/runtime_acceptance.exe --studio-clicks
+```
+
 ## Convert a completed export
 
 **[Windows portable converter](https://github.com/I-QX-I/MetaHeadStudio/releases/download/converter-1.0.1/MetaHead-Converter-1.0.1-Windows-x64.zip)** · [中文与英文操作指南 / Quick start](Converter.md)

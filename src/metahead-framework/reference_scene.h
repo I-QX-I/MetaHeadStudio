@@ -7,6 +7,7 @@
 #include <string_view>
 #include <vector>
 #include "skin_surface.h"
+#include "studio_safety.h"
 
 namespace metahead {
 enum class StudioSceneRole { None, Member, ControlsActor };
@@ -183,6 +184,7 @@ struct StudioPreviewCamera {
 
     template<class Camera>
     void Open(const Camera& camera) {
+        models.Restore();
         entry = expected = camera.Current();
         openedFirst = camera.IsInFirstPerson();
         openedFree = camera.IsInFreeCameraMode();
@@ -191,15 +193,23 @@ struct StudioPreviewCamera {
     }
     template<class Camera, class Player>
     bool StartFrame(Camera& camera, Player* player, bool viewingPlayer) {
-        if (camera.Current() != expected || !camera.Available()) return false;
+        if (!player || !player->Get3D(false) || camera.Current()!=expected ||
+            !camera.Available() || !camera.Restorable(entry)) {
+            models.Restore();
+            return false;
+        }
         // Capture visibility before a mode switch can replace or hide either model.
         if (player && (!camera.IsInFreeCameraMode() || (viewingPlayer && playerModelNeedsThirdPerson)))
             models.Frame(player->Get3D(false), player->Get3D(true), viewingPlayer);
         if (viewingPlayer && playerModelNeedsThirdPerson) {
             expected = camera.Third();
             camera.Select(expected);
-            if (camera.Current() != expected) return false;
-            camera.Update();
+            // The engine advances this state. A nested Update can enter an
+            // unrelated camera mod in the middle of its own state transition.
+            if (camera.Current()!=expected || !player->Get3D(false) || !camera.Available()) {
+                models.Restore();
+                return false;
+            }
             playerModelNeedsThirdPerson = false;
             playerWarmup = 2;
         }
@@ -209,7 +219,11 @@ struct StudioPreviewCamera {
             expected = camera.Free();
             camera.Select(expected);
         }
-        return camera.Current() == expected;
+        if (camera.Current()!=expected || !player->Get3D(false) || !camera.Available()) {
+            models.Restore();
+            return false;
+        }
+        return true;
     }
     template<class Player>
     bool FinishFrame(Player* player, bool viewingPlayer) {
@@ -226,7 +240,7 @@ struct StudioPreviewCamera {
     void Close(Camera* camera) {
         models.Restore();
         // Another menu or camera mod may already own the current state.
-        if (camera && camera->Current() == expected && expected != entry) {
+        if (camera && camera->Current() == expected && expected != entry && camera->Restorable(entry)) {
             camera->Select(entry);
         }
         entry = expected = View{};

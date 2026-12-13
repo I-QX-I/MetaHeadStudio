@@ -1,0 +1,13 @@
+--- a/imgui/backends/imgui_impl_dx11.cpp
++++ b/imgui/backends/imgui_impl_dx11.cpp
+@@ -168,7 +168,10 @@
+     if (ctx->Map(bd->pVB, 0, D3D11_MAP_WRITE_DISCARD, 0, &vtx_resource) != S_OK)
+         return;
+     if (ctx->Map(bd->pIB, 0, D3D11_MAP_WRITE_DISCARD, 0, &idx_resource) != S_OK)
++    {
++        ctx->Unmap(bd->pVB, 0);
+         return;
++    }
+     ImDrawVert* vtx_dst = (ImDrawVert*)vtx_resource.pData;
+     ImDrawIdx* idx_dst = (ImDrawIdx*)idx_resource.pData;
+     for (int n = 0; n < draw_data->CmdListsCount; n++)

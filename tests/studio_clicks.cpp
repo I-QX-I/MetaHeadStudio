@@ -207,6 +207,11 @@ void verifyStudioClicks(const std::filesystem::path& installed, bool extended) {
     snap.leftDragTurnsHead=false;
     bridge.PublishSnapshotFromMain(snap); frame(idle,false);
     expect(session.testHooks.Find("##poseLockedLeftOrbit"),"reversed bindings have in-panel left-orbit hint");
+    snap.preserveCamera=true;
+    bridge.PublishSnapshotFromMain(snap); frame(idle,false);
+    expect(session.testHooks.Find("##preserveCamera") && !session.testHooks.Find("##camRst") &&
+           !session.testHooks.Find("##poseLockedLeftOrbit"),"compatibility mode must not promise a portrait camera");
+    snap.preserveCamera=false;
     snap.poseLocked=false; snap.leftDragTurnsHead=true;
     bridge.PublishSnapshotFromMain(snap); frame(idle,false);
     expect(!session.testHooks.Find("##poseLockedRightOrbit") && !session.testHooks.Find("##poseLockedLeftOrbit"),

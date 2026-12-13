@@ -1,5 +1,7 @@
 // Include the MSVC formatting headers first for repeatable optimized code generation.
 #include "studio_pause.h"
+#include "studio_safety.h"
+#include "studio_draw_receipt.h"
 #include <charconv>
 #include <bit>
 #include <RE/I/Info.h>
@@ -122,6 +124,10 @@ IBtpsApiV1*                     g_btpsApi = nullptr;
 bool                            g_btpsQueried = false;
 
 metahead_sdk::StudioActions g_extensionActions;
+metahead_sdk::StudioEvents g_extensionEvents;
+metahead_sdk::SessionEvents g_extensionSession;
+std::atomic<bool> g_cancelPendingOpen{false};
+std::atomic<bool> g_renderSuspended{false};
 std::atomic<bool>          g_gameReady{ false };
 std::atomic<std::uint32_t> g_loadedMetaHeadCount{0};
 // FaceGen can run on scene workers. These totals measure elapsed CPU-side scopes,
@@ -167,6 +173,11 @@ inline bool IsRaceSexMenuOpen(RE::UI* ui) noexcept {
 std::atomic<bool>          g_studioOpen{ false };
 std::atomic<std::uint64_t> g_studioMainFrames{0};
 std::atomic<std::uint64_t> g_drawnStudioSession{0};
+std::atomic<std::uint64_t> g_successfulDraws{0};
+metahead_fw::StudioFrameQueue g_studioFrames;
+metahead::StudioOpenGate g_openGate;
+metahead::StudioDrawWatch g_drawWatch;
+std::uint64_t g_previousDrawCount=0;
 std::atomic<bool>          g_wantToggleStudio{ false };
 std::atomic<bool>          g_wantOpenStudio{ false };
 std::atomic<bool>          g_wantCloseStudio{ false };
@@ -481,6 +492,25 @@ const metahead_fw::StudioSettingsPaths& GetStudioSettingsPaths() {
     return paths;
 }
 
+// Explicitly enabled support trace. One small file per game installation, no
+// character names, paths, load order, identifiers, save contents or key history.
+void TraceStudio(const char* phase, bool restart=false) noexcept {
+    if (!g_cfg.traceStudioOpen) return;
+    try {
+        const auto dir=GetStudioSettingsPaths().user.parent_path();
+        if (dir.empty()) return;
+        std::error_code ec;
+        fs::create_directories(dir,ec);
+        if (ec) return;
+        const auto path=dir / "StudioOpen.txt";
+        if (!restart && fs::file_size(path,ec)>8192 && !ec) return;
+        std::ofstream out(path, std::ios::binary | (restart?std::ios::trunc:std::ios::app));
+        if (restart) out<<"MetaHead "<<MHS_VERSION_STRING<<" game "<<REL::Module::get().version().string(".")
+                       <<" preserve_camera="<<g_cfg.preserveCamera<<" btps_opt_in="<<g_cfg.enableBtps<<" extensions="<<g_cfg.enableStudioExtensions<<'\n';
+        out<<GetTickCount64()<<' '<<phase<<'\n';
+    } catch (...) {} // Support output is always optional, including on read-only profiles.
+}
+
 fs::path GetUserCustomMakeupDirectory() {
     return GetUserPresetDirectory() / "CustomMakeup";
 }
@@ -634,6 +664,9 @@ bool InspectVirtualAsset(const std::string& path, metahead_fw::AssetInspection& 
 }
 
 IBtpsApiV1* EnsureBtpsApi() noexcept {
+    // No versioned public ABI is available for this legacy adapter. Treat
+    // presence of the DLL alone as insufficient permission to call its vtable.
+    if (!g_cfg.enableBtps || g_cfg.preserveCamera) return nullptr;
     if (!g_btpsQueried) {
         g_btpsQueried = true;
         if (HMODULE hMod = GetModuleHandleW(L"BetterThirdPersonSelection.dll")) {
@@ -887,38 +920,31 @@ std::string GetActorDisplayString(RE::Actor* actor) {
 //   - If HUD shows an NPC's rollover/selection name in front of player -> target NPC
 //   - Otherwise -> target Player (`0x14`)!
 // ============================================================================
-RE::Actor* DetectFrontSelectedNpcBeforeOpen() {
+RE::NiPointer<RE::Actor> DetectFrontSelectedNpcBeforeOpen() {
+    if (g_cfg.preserveCamera) return {}; // Nearby characters remain selectable from the roster.
     auto* cam = RE::PlayerCamera::GetSingleton();
-    const bool inFirstPerson = (cam && cam->IsInFirstPerson());
+    if (!cam || !cam->cameraRoot || !cam->currentState) return {};
+    const bool inFirstPerson = cam->IsInFirstPerson();
 
     // Helper: inspect vanilla `CrosshairPickData` safely across SE/AE
-    RE::Actor* crossActor = nullptr;
-    RE::TESObjectREFR* crossNonActorRef = nullptr;
+    RE::NiPointer<RE::Actor> crossActor;
+    RE::NiPointer<RE::TESObjectREFR> crossNonActorRef;
     if (auto* cp = RE::CrosshairPickData::GetSingleton()) {
         if (auto refPtr = cp->GetActiveTarget().get()) {
             if (auto* a = refPtr->As<RE::Actor>()) {
-                if (!a->IsPlayerRef() && a->IsHumanoid() && !a->IsDisabled() && !a->IsDead() && a->Get3D(false)) {
-                    crossActor = a;
+                if (metahead_fw::StudioTargetAvailable(a) && !a->IsPlayerRef() && a->IsHumanoid()) {
+                    crossActor.reset(a);
                 }
             } else {
-                crossNonActorRef = refPtr.get();
-            }
-        }
-        if (!crossActor && !REL::Module::IsVR()) {
-            const auto* rawActorHandle = reinterpret_cast<const RE::ObjectRefHandle*>(
-                reinterpret_cast<const std::uint8_t*>(cp) + 0x08);
-            if (auto refPtr2 = rawActorHandle->get()) {
-                if (auto* a2 = refPtr2->As<RE::Actor>()) {
-                    if (!a2->IsPlayerRef() && a2->IsHumanoid() && !a2->IsDisabled() && !a2->IsDead() && a2->Get3D(false)) {
-                        crossActor = a2;
-                    }
-                }
+                crossNonActorRef = refPtr;
             }
         }
     }
+    // Use only the active reference. A secondary, stale actor handle must
+    // never select an NPC through a non-actor object.
 
     // Case 1: 3rd Person with `Better Third Person Selection` (`BTPS`) active
-    IBtpsApiV1* btps = EnsureBtpsApi();
+    IBtpsApiV1* btps = inFirstPerson ? nullptr : EnsureBtpsApi();
     if (!inFirstPerson && btps && btps->GetBTPS_Enabled()) {
         if (!btps->GetWidgetShown()) {
             return nullptr; // No BTPS selection widget on screen -> target Player (`0x14`)!
@@ -926,7 +952,7 @@ RE::Actor* DetectFrontSelectedNpcBeforeOpen() {
         double wx = 0.0, wy = 0.0, wz = 0.0;
         btps->GetWidgetPos3D(wx, wy, wz);
         const RE::NiPoint3 wPos{ static_cast<float>(wx), static_cast<float>(wy), static_cast<float>(wz) };
-        const bool hasValidWPos = (std::abs(wPos.x) + std::abs(wPos.y) + std::abs(wPos.z) > 1.0f);
+        const bool hasValidWPos = metahead::FiniteStagePoint(wPos) && (std::abs(wPos.x) + std::abs(wPos.y) + std::abs(wPos.z) > 1.0f);
 
         auto distToActorBody = [&](RE::Actor* a) -> float {
             RE::NiPoint3 pChest = a->GetPosition();
@@ -939,7 +965,7 @@ RE::Actor* DetectFrontSelectedNpcBeforeOpen() {
         };
 
         if (crossActor) {
-            if (!hasValidWPos || distToActorBody(crossActor) <= 155.0f) {
+            if (!hasValidWPos || distToActorBody(crossActor.get()) <= 155.0f) {
                 return crossActor;
             }
         }
@@ -948,7 +974,7 @@ RE::Actor* DetectFrontSelectedNpcBeforeOpen() {
         }
         if (hasValidWPos) {
             if (auto* pl = RE::ProcessLists::GetSingleton()) {
-                RE::Actor* bestA = nullptr;
+                RE::NiPointer<RE::Actor> bestA;
                 float bestDist = 92.0f;
                 for (auto& h : pl->highActorHandles) {
                     auto a = h.get();
@@ -956,7 +982,7 @@ RE::Actor* DetectFrontSelectedNpcBeforeOpen() {
                     const float d = distToActorBody(a.get());
                     if (d < bestDist) {
                         bestDist = d;
-                        bestA = a.get();
+                        bestA = a;
                     }
                 }
                 if (bestA) return bestA;
@@ -1576,15 +1602,21 @@ void UpdateDynamicNeckMuscles(const FastManagedFaceNode& entry) noexcept {
             if (slot.activePose) weights=slot.lastWeights;
         } else {
             ownsBasis=slot.partitionOwner==skin && skin->skinPartition==slot.privatePartition;
-            if (skin->skinData && skin->skinData->GetBoneCount()>=3u && skin->bones && skin->bones[0] && skin->bones[2])
-                weights=agy_m3::EvaluateNeckMusclePoseWeights(*entry.geomPack,ToCoreMat3(skin->bones[0]->world.rotate),
-                    ToCoreMat3(skin->bones[2]->world.rotate),entry.neckMuscleStrength).w;
+            if (skin->skinData && skin->skinData->GetBoneCount()>=3u && skin->bones && skin->bones[0] && skin->bones[2]) {
+                const auto spine=ToCoreMat3(skin->bones[0]->world.rotate);
+                const auto head=ToCoreMat3(skin->bones[2]->world.rotate);
+                if (metahead::UsablePoseRotation(spine) && metahead::UsablePoseRotation(head))
+                    weights=agy_m3::EvaluateNeckMusclePoseWeights(*entry.geomPack,spine,head,entry.neckMuscleStrength).w;
+            }
         }
     }
     if (entry.isStudioPoseTarget && entry.portraitMuscleWeights && nearby) {
         weights=*entry.portraitMuscleWeights;
         for (auto& w:weights) w*=agy_m3::NeckMuscleGain(entry.neckMuscleStrength);
     }
+    // A bad frame during an animation transition must not poison future
+    // vertex deltas, culling bounds or the cached neutral stream.
+    for (float w:weights) if (!std::isfinite(w)) {weights={};break;}
     const bool active=std::any_of(weights.begin(),weights.end(),[](float w){return std::abs(w)>1.e-4f;});
     float weightChange=0;
     for (std::size_t i=0;i<weights.size();++i)
@@ -2456,13 +2488,15 @@ void PropagateHeadChildWorldDelta(
     const agy_m3::Vec3& newHeadPos,
     int depth) noexcept
 {
-    if (!obj || depth > 8) return;
+    if (!obj || depth > 8 || !metahead::FiniteStagePoint(obj->world.translate) ||
+        !metahead::UsablePoseRotation(ToCoreMat3(obj->world.rotate))) return;
     const agy_m3::Vec3 rel = {
         obj->world.translate.x - oldHeadPos.x,
         obj->world.translate.y - oldHeadPos.y,
         obj->world.translate.z - oldHeadPos.z
     };
     const agy_m3::Vec3 newPos = newHeadPos + rotDelta.Mul(rel);
+    if (!metahead::FiniteStagePoint(newPos)) return;
     obj->world.translate = { newPos.x, newPos.y, newPos.z };
     obj->world.rotate = ToNiMat3(rotDelta * ToCoreMat3(obj->world.rotate));
 
@@ -2483,7 +2517,11 @@ void ApplyPureRotationalNeckHeadPose(
     bool rotateNeck,
     bool writeLocalRot = false) noexcept
 {
-    if (!neck || !head) return;
+    if (!neck || !head || neck==head || !metahead::FiniteStagePoint(neck->world.translate) ||
+        !metahead::FiniteStagePoint(head->world.translate) ||
+        !metahead::UsablePoseRotation(newNeckWorldRot) || !metahead::UsablePoseRotation(newHeadWorldRot) ||
+        !metahead::UsablePoseRotation(ToCoreMat3(neck->world.rotate)) ||
+        !metahead::UsablePoseRotation(ToCoreMat3(head->world.rotate))) return;
 
     const auto oldNeckRot = ToCoreMat3(neck->world.rotate);
     if (rotateNeck && (writeLocalRot || agy_m3::PoseRotationChanged(oldNeckRot, newNeckWorldRot))) {
@@ -2676,9 +2714,9 @@ void HookedUpdateDownwardPass(RE::BSFaceGenNiNode* a_this, RE::NiUpdateData& a_d
     const auto faceStart=timeFace ? CrowdClock::now() : CrowdClock::time_point{};
     // Sample animation-owned local translations without rewriting the actor's skeleton.
     // A changed bind collar and a jump in the source animation are separate signals.
-    if (isManaged && entry.geomEnabled && entry.observedJumpLogs < 6) {
+    if (g_log && isManaged && entry.geomEnabled && entry.observedJumpLogs < 6) {
         auto skin = entry.headShape->GetGeometryRuntimeData().skinInstance;
-        if (skin && skin->bones && skin->numMatrices >= 3 && skin->bones[1] && skin->bones[2] &&
+        if (skin && skin->skinData && skin->skinData->GetBoneCount()>=3u && skin->bones && skin->numMatrices >= 3 && skin->bones[1] && skin->bones[2] &&
             skin->bones[1]->name == "NPC Neck [Neck]" && skin->bones[2]->name == "NPC Head [Head]") {
             const float n = skin->bones[1]->local.translate.Length(), h = skin->bones[2]->local.translate.Length();
             if (std::isfinite(n) && std::isfinite(h) &&
@@ -2701,7 +2739,7 @@ void HookedUpdateDownwardPass(RE::BSFaceGenNiNode* a_this, RE::NiUpdateData& a_d
     }
 
     // 1. Pre-Pass: Explicit Studio Head Pose / Optional Cervical Sharing (with live NiPointer child verification before dereferencing `entry.headShape`)
-    const bool runCervical = isManaged && entry.geomEnabled && !entry.isStudioPoseTarget &&
+    const bool runCervical = !g_cfg.preserveCamera && isManaged && entry.geomEnabled && !entry.isStudioPoseTarget &&
         entry.cervicalEnabled && entry.cervicalStrength > 1e-4f;
     if (runCervical && std::abs(a_data.time - entry.lastBonePassTime) > 1e-6f &&
         !IsActorInSyncedSceneOrFurniturePose(entry.ownerActor) &&
@@ -2715,11 +2753,18 @@ void HookedUpdateDownwardPass(RE::BSFaceGenNiNode* a_this, RE::NiUpdateData& a_d
             }
         }
         auto skin = entry.headShape->GetGeometryRuntimeData().skinInstance;
-        if (skin && skin->bones && skin->numMatrices >= 3u) {
+        if (skin && skin->skinData && skin->skinData->GetBoneCount()>=3u && skin->bones && skin->numMatrices >= 3u) {
             RE::NiAVObject* spn2 = skin->bones[0];
             RE::NiAVObject* neck = skin->bones[1];
             RE::NiAVObject* head = skin->bones[2];
-            if (spn2 && neck && head) {
+            // Third-party skeletons may remap the palette. Never apply a
+            // head rotation to an arbitrary parent or root by array index.
+            if (spn2 && neck && head && spn2->name=="NPC Spine2 [Spn2]" &&
+                neck->name=="NPC Neck [Neck]" && head->name=="NPC Head [Head]" &&
+                metahead::UsablePoseRotation(ToCoreMat3(spn2->world.rotate)) &&
+                metahead::UsablePoseRotation(ToCoreMat3(neck->world.rotate)) &&
+                metahead::UsablePoseRotation(ToCoreMat3(head->world.rotate)) &&
+                metahead::FiniteStagePoint(neck->world.translate) && metahead::FiniteStagePoint(head->world.translate)) {
 
                 const agy_m3::Vec3 neckWPos1 = { neck->world.translate.x, neck->world.translate.y, neck->world.translate.z };
                 const agy_m3::Vec3 headWPos1 = { head->world.translate.x, head->world.translate.y, head->world.translate.z };
@@ -3354,11 +3399,15 @@ struct StudioCameraView {
     View Current() const { return camera.currentState; }
     View Free() const { return camera.GetRuntimeData().cameraStates[RE::CameraStates::kFree]; }
     View Third() const { return camera.GetRuntimeData().cameraStates[RE::CameraStates::kThirdPerson]; }
-    bool Available() const { return !REL::Module::IsVR() && Current() && Free() && Third(); }
-    bool IsInFirstPerson() const { return camera.IsInFirstPerson(); }
-    bool IsInFreeCameraMode() const { return camera.IsInFreeCameraMode(); }
+    View First() const { return camera.GetRuntimeData().cameraStates[RE::CameraStates::kFirstPerson]; }
+    bool Restorable(const View& state) const {
+        return !REL::Module::IsVR() && camera.cameraRoot && Current() && state && metahead::MayRestoreView(state,First(),Third(),Free());
+    }
+    bool Available() const { return !REL::Module::IsVR() && camera.cameraRoot && Current() && Free() && Third() &&
+        Free()!=Third() && Restorable(Current()); }
+    bool IsInFirstPerson() const { return Current()==First(); }
+    bool IsInFreeCameraMode() const { return Current()==Free(); }
     void Select(const View& state) { if (state) camera.SetState(state.get()); }
-    void Update() { camera.Update(); }
 };
 
 struct StudioCameraController {
@@ -3434,7 +3483,7 @@ struct StudioCameraController {
         auto* head = body ? body->GetObjectByName("NPC Head [Head]") : nullptr;
         if (head) {
             const auto& p = head->world.translate;
-            if (std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z) && std::abs(p.x)+std::abs(p.y)+std::abs(p.z) > 1.f) {
+            if (metahead::UsablePortraitBone(actor->GetPosition(),p,actor->GetScale()) && std::abs(p.x)+std::abs(p.y)+std::abs(p.z) > 1.f) {
                 if (measured) *measured = head;
                 return p;
             }
@@ -3498,6 +3547,7 @@ struct StudioCameraController {
     unsigned portraitPasses = 0;
     std::uint64_t pauseRequestedAt = 0;
     bool observedPause = false;
+    bool firstPortraitFrame = false;
     StudioHairPreview portraitHair;
 
     void DrawPortraitPose(RE::Actor* actor, bool force = false, bool animated = false) {
@@ -3582,7 +3632,7 @@ struct StudioCameraController {
     }
 
     void RetargetActor(RE::Actor* actor, bool snapImmediately) {
-        if (!actor) return;
+        if (!actor || g_cfg.preserveCamera) return;
         if (trackedFid && trackedFid != actor->GetFormID()) ReleasePortraitOnMain(true);
         trackedFid = actor->GetFormID();
         reportedTurnModes = 0;
@@ -3622,17 +3672,8 @@ struct StudioCameraController {
 
         if (!sessionActive) {
             StudioCameraView view{*cam};
-            previewCamera.Open(view);
-            // The input sink will consume the release if POV is held across F2.
-            // End just this gesture before Studio begins consuming gameplay input.
-            if (auto* controls = RE::PlayerControls::GetSingleton(); controls && controls->togglePOVHandler) {
-                auto* pov = controls->togglePOVHandler;
-                if (pov->heldStateActive || pov->pressRegistered) {
-                    pov->SetHeldStateActive(false);
-                    pov->pressRegistered = false;
-                }
-            }
-            if (previewCamera.openedFree && !REL::Module::IsVR()) {
+            if (!g_cfg.preserveCamera) previewCamera.Open(view);
+            if (!g_cfg.preserveCamera && previewCamera.openedFree && view.Current()==view.Free()) {
                 auto* free = static_cast<RE::FreeCameraState*>(cam->currentState.get());
                 savedFreePosition = free->translation;
                 savedFreeRotation = free->rotation;
@@ -3640,6 +3681,7 @@ struct StudioCameraController {
             portraitPasses = 0;
             pauseRequestedAt = GetTickCount64();
             observedPause = false;
+            firstPortraitFrame = true;
             observedPreviewTarget = 0;
             cameraVisibilityRepairs = 0;
             const float fov = cam->GetRuntimeData2().worldFOV;
@@ -3666,18 +3708,21 @@ struct StudioCameraController {
         curHeadPitch = 0.0f;
         studioPreviewExpr = 0u;
         anchorValid = false;
-        RetargetActor(initialTarget ? initialTarget : RE::PlayerCharacter::GetSingleton(), false);
-        StepFrameOnMain(initialTarget, 1.0f / 60.0f);
+        // The menu must own the pause before we touch visibility, animation or POV.
+        trackedFid=0;
+        poseLocked=g_cfg.preserveCamera;
     }
 
     void StepFrameOnMain(RE::Actor* activeActor, float dt, bool receivedTurn = false) {
-        if (!sessionActive) return;
+        if (!sessionActive || !observedPause || g_cfg.preserveCamera) return;
         auto* cam = RE::PlayerCamera::GetSingleton();
-        if (!cam) return;
-
         auto* pc = RE::PlayerCharacter::GetSingleton();
         RE::Actor* target = activeActor ? activeActor : pc;
-        if (!target) return;
+        if (!cam || !pc || !metahead_fw::StudioTargetAvailable(target) ||
+            !metahead::UsableStageSubject(target->GetPosition(),target->GetAngleZ(),target->GetScale())) {
+            g_wantCloseStudio.store(true,std::memory_order_release);
+            return;
+        }
         const bool viewingPlayer = target->IsPlayerRef();
         StudioCameraView view{*cam};
         if (!previewCamera.StartFrame(view, pc, viewingPlayer)) {
@@ -3703,6 +3748,13 @@ struct StudioCameraController {
         if (animatePortrait) {
             if (!portraitHair.faceIdentity) portraitHair.Update(target, 0.f);
             target->UpdateAnimation(clampedDt);
+            // An animation event can unload the actor or hand off the camera.
+            if (!sessionActive || !metahead_fw::StudioTargetAvailable(target) ||
+                !metahead::UsableStageSubject(target->GetPosition(),target->GetAngleZ(),target->GetScale()) ||
+                !view.Available() || view.Current()!=previewCamera.expected) {
+                g_wantCloseStudio.store(true,std::memory_order_release);
+                return;
+            }
         }
         const float alphaCam  = 1.0f - std::exp(-14.0f * clampedDt);
         const float alphaAnc  = 1.0f - std::exp(-10.5f * clampedDt);
@@ -3791,7 +3843,13 @@ struct StudioCameraController {
         const float finalYaw   = std::atan2(d.x, d.y);
         const float finalPitch = std::atan2(-d.z, std::max(1e-4f, dXY));
 
-        if (!REL::Module::IsVR() && cam->IsInFreeCameraMode()) {
+        if (!sessionActive || !view.Available() || view.Current()!=previewCamera.expected ||
+            !metahead::FiniteStagePoint(camOrigin) || !std::isfinite(finalYaw) || !std::isfinite(finalPitch) ||
+            !(curFov>1.f && curFov<179.f)) {
+            g_wantCloseStudio.store(true,std::memory_order_release);
+            return;
+        }
+        if (view.Current()==view.Free()) {
             auto freePtr = cam->GetRuntimeData().cameraStates[RE::CameraStates::kFree];
             if (freePtr) {
                 auto* freeState = static_cast<RE::FreeCameraState*>(freePtr.get());
@@ -3816,8 +3874,8 @@ struct StudioCameraController {
         if (!sessionActive) return;
         sessionActive = false;
         anchorValid = false;
-        ReleasePortraitOnMain();
-
+        // Restore visibility even if pose cleanup or a menu allocation fails.
+        previewCamera.models.Restore();
         if (requestedOverlay) {
             if (auto* messages = RE::UIMessageQueue::GetSingleton())
                 messages->AddMessage(kStudioOverlayMenu, RE::UI_MESSAGE_TYPE::kHide, nullptr);
@@ -3826,18 +3884,19 @@ struct StudioCameraController {
         auto* ui = RE::UI::GetSingleton();
         const bool raceMenuActive = ui && (ui->IsMenuOpen("RaceSex Menu") || ui->IsMenuOpen("RaceMenu"));
         auto* cam = RE::PlayerCamera::GetSingleton();
-        if (cam && cam->currentState == previewCamera.expected) {
+        if (!g_cfg.preserveCamera && cam && cam->currentState == previewCamera.expected && cam->currentState) {
             if (!raceMenuActive) cam->GetRuntimeData2().worldFOV = savedWorldFOV;
-            if (previewCamera.openedFree && !REL::Module::IsVR() && cam->IsInFreeCameraMode()) {
+            if (previewCamera.openedFree && StudioCameraView{*cam}.Free()==cam->currentState) {
                 auto* free = static_cast<RE::FreeCameraState*>(cam->currentState.get());
                 free->translation = savedFreePosition;
                 free->rotation = savedFreeRotation;
             }
         }
-        if (cam) {
+        if (cam && !g_cfg.preserveCamera) {
             StudioCameraView view{*cam};
             previewCamera.Close(&view);
         } else previewCamera.Close(static_cast<StudioCameraView*>(nullptr));
+        ReleasePortraitOnMain();
         if (g_log) g_log->info("[StudioPause] release requested session={} selectedFaceUpdates={}", sessionId, portraitPasses);
         if (g_log && cam) g_log->info("[StudioCamera] closed openedFirst={} restoredFirst={} restoredFree={} postUpdateReculls={} handoff={}",
             previewCamera.openedFirst, cam->IsInFirstPerson(), cam->IsInFreeCameraMode(), cameraVisibilityRepairs, handingOffToSystemMenu);
@@ -9425,7 +9484,7 @@ public:
                 auto* head = actor->GetNodeByName("NPC Head [Head]");
                 auto* camera = RE::PlayerCamera::GetSingleton();
                 auto* renderer = RE::BSGraphics::Renderer::GetSingleton();
-                if (head && camera && renderer) {
+                if (head && camera && camera->currentState && camera->cameraRoot && renderer) {
                     const auto range = RE::PlayerCamera::GetActiveCameraPosition().GetDistance(head->world.translate);
                     cameraDistance = metahead_fw::GroomDetailDistance(range, camera->GetRuntimeData2().worldFOV,
                         head->world.scale, renderer->GetRuntimeData().renderWindows[0].windowHeight);
@@ -10837,7 +10896,10 @@ public:
         auto* viewerCell=player ? player->GetParentCell() : nullptr;
         const auto viewerPosition=player ? player->GetPosition() : RE::NiPoint3{};
         const auto space=metahead::portrait::LightingSpaceIdentity(viewerCell);
+        auto* cameraOwner=RE::PlayerCamera::GetSingleton();
+        if (previewEnabled && (!cameraOwner || !cameraOwner->currentState || !cameraOwner->cameraRoot)) return;
         const auto camera=previewEnabled ? RE::PlayerCamera::GetActiveCameraPosition() : RE::NiPoint3{};
+        if (!metahead::FiniteStagePoint(camera)) return;
         auto update=[&](RE::FormID id) {
             auto retry=nextUnloadedLightCheck.find(id);
             const bool localPlayer=player && player->GetFormID()==id;
@@ -11033,7 +11095,7 @@ public:
 
         metahead_fw::StudioUiSnapshot snap{};
         snap.customMakeupReady = customMakeupScanned;
-        g_extensionActions.Snapshot(snap.extensionActions);
+        if (g_cfg.enableStudioExtensions) g_extensionActions.Snapshot(snap.extensionActions);
         snap.stateRevision = uiStateRevision;
         snap.sharedCatalog = cachedStaticCatalog;
 
@@ -11091,18 +11153,18 @@ public:
 
         // Throttle 512-actor scene-graph roster scan to once per 250 ms (eliminates town main-thread frame stutter!)
         const std::uint64_t nowRosterMs = GetTickCount64();
-        if (!lastNearbyRosterScanMs || nowRosterMs - lastNearbyRosterScanMs >= 250ull) {
+        if (!lastNearbyRosterScanMs || nowRosterMs - lastNearbyRosterScanMs >= (g_studioCam.observedPause ? 1000ull : 250ull)) {
             cachedNearbyNpcRoster.clear();
             if (auto* pl = RE::ProcessLists::GetSingleton()) {
                 unsigned visited = 0;
                 for (auto& h : pl->highActorHandles) {
                     if (++visited > 512u) break;
                     auto a = h.get();
-                    if (!a || a->IsPlayerRef() || a->IsDisabled() || a->IsDead()) continue;
+                    if (!a || a->IsPlayerRef() || a->IsDisabled() || a->IsDeleted() || a->IsDead()) continue;
                     const RE::FormID fid = a->GetFormID();
                     if (rosterContains(fid)) continue;
                     const float dist = pc ? pc->GetPosition().GetDistance(a->GetPosition()) : 9999.0f;
-                    if ((dist > 600.0f && !graftedBackups.contains(fid)) || !a->Get3D(false)) continue;
+                    if (!std::isfinite(dist) || (dist > 600.0f && !graftedBackups.contains(fid)) || !a->Get3D(false)) continue;
                     auto summary = BuildActorSummaryLocked(a.get());
                     if (summary.hasMetaHead || (dist <= 600.0f && summary.canEditOriginalParts)) {
                         cachedNearbyNpcRoster.push_back(std::move(summary));
@@ -11173,6 +11235,7 @@ public:
         snap.cameraPreset = g_studioCam.activePreset;
         snap.leftDragTurnsHead = g_studioCam.leftDragTurnsHead;
         snap.poseLocked = g_studioCam.poseLocked;
+        snap.preserveCamera = g_cfg.preserveCamera;
         snap.studioPreviewExpr = g_studioCam.studioPreviewExpr;
         snap.studioHeadYawDeg = g_studioCam.curHeadYaw * (180.0f / std::numbers::pi_v<float>);
         snap.studioHeadPitchDeg = g_studioCam.curHeadPitch * (180.0f / std::numbers::pi_v<float>);
@@ -11661,10 +11724,19 @@ public:
             g_wantCloseStudio.store(true, std::memory_order_release);
             return;
         }
-        if (cmds.actionToken && cmds.actionActor && !cmds.requestCloseStudio && !cmds.selectTargetFid &&
+        if (g_cfg.enableStudioExtensions && cmds.actionToken && cmds.actionActor && !cmds.requestCloseStudio && !cmds.selectTargetFid &&
             !cmds.hasPackCheckboxCmd && g_studioOpen.load() && g_gameReady.load() &&
-            cmds.actionSession==studioSession && cmds.actionActor==selectedStudioActor) {
+            cmds.actionSession==studioSession && cmds.actionActor==selectedStudioActor && metahead_fw::StudioTargetAvailable(current.get())) {
+            const auto beforeAction=g_epoch.load();
             auto status=g_extensionActions.Invoke(cmds.actionToken,cmds.actionActor);
+            // A third-party action can invalidate the actor, switch menus or trigger a load.
+            if (beforeAction!=g_epoch.load() || !g_studioOpen.load() || !g_gameReady.load()) return;
+            if (selectedStudioHandle.get().get()!=current.get() || !metahead_fw::StudioTargetAvailable(current.get())) {
+                g_wantCloseStudio.store(true);
+                return;
+            }
+            if (status==MHS_INTERNAL_ERROR)
+                StudioGuardMessage("扩展运行异常，已停用这个按钮。","An extension failed. Its button was disabled.");
             if (g_log) g_log->info("[Extension] action={} actor={:08X} status={}",cmds.actionToken,cmds.actionActor,status);
         }
         // Stall diagnostics: measure this main-thread Studio frame; publish to telemetry (Settings → Advanced)
@@ -12026,6 +12098,7 @@ public:
 
         // Step smooth 60-144 FPS Portrait Camera + World Freeze + Head Orientation FIRST, then position 3-Point lights!
         g_studioCam.StepFrameOnMain(activeActorPtr, dt, cmds.headDeltaYawRad != 0.f || cmds.headDeltaPitchRad != 0.f);
+        if (g_wantCloseStudio.load() || !g_studioOpen.load()) return;
 
         {
             std::lock_guard<std::mutex> lk(mtx);
@@ -12140,6 +12213,9 @@ public:
     }
 
     void ClearSessionForLoadOrMainMenu() {
+        g_openGate={};
+        g_extensionSession={};
+        g_studioFrames.Reset();
         g_studioCam.EndSessionOnMain();
         std::lock_guard<std::mutex> lk(mtx);
         pendingStudioHead.reset();
@@ -12506,7 +12582,20 @@ void OpenStudioSessionOnMain() {
 
     RE::PlayerCharacter* pc = RE::PlayerCharacter::GetSingleton();
     auto* playerCamera = RE::PlayerCamera::GetSingleton();
-    if (!pc || !pc->Get3D() || !playerCamera || !StudioCameraView{*playerCamera}.Available()) return;
+    TraceStudio("check",true);
+    if (g_renderSuspended.load()) {
+        TraceStudio("renderer_suspended");
+        StudioGuardMessage("绘制组件初始化异常，请重启游戏后再试。", "Studio renderer unavailable. Restart the game to retry.");
+        return;
+    }
+    if (!metahead_fw::StudioTargetAvailable(static_cast<RE::Actor*>(pc)) || !playerCamera ||
+        !playerCamera->cameraRoot || !playerCamera->currentState ||
+        (!g_cfg.preserveCamera && !StudioCameraView{*playerCamera}.Available()) ||
+        !metahead::UsableStageSubject(pc->GetPosition(),pc->GetAngleZ(),pc->GetScale())) {
+        TraceStudio("deferred_scene");
+        StudioGuardMessage("请等人物和镜头稳定后再试。", "Wait for the character and camera to settle, then try again.");
+        return;
+    }
     if (HelgenHandsStillBound(*pc)) {
         StudioGuardMessage("原版开场剧情进行中。进入海尔根堡垒，等哈达瓦或拉罗夫解开你的绑绳后，再按快捷键打开 MetaHead Studio界面。",
             "Helgen intro in progress. After Hadvar or Ralof unties your hands inside the keep, use the hotkey to open the MetaHead Studio interface.");
@@ -12518,8 +12607,11 @@ void OpenStudioSessionOnMain() {
     }
 
     // 1. Detect front-selected NPC (`BTPS` or vanilla `CrosshairPickData`) BEFORE moving camera!
-    RE::Actor* frontNpc = DetectFrontSelectedNpcBeforeOpen();
-    if (!metahead_fw::StudioTargetAvailable(frontNpc)) frontNpc=nullptr;
+    TraceStudio("pick");
+    auto pickedActor = DetectFrontSelectedNpcBeforeOpen();
+    auto* frontNpc = pickedActor.get();
+    if (!metahead_fw::StudioTargetAvailable(frontNpc) ||
+        !metahead::UsableStageSubject(frontNpc->GetPosition(),frontNpc->GetAngleZ(),frontNpc->GetScale())) frontNpc=nullptr;
     RE::Actor* initialTarget = frontNpc ? frontNpc : static_cast<RE::Actor*>(pc);
     if (StudioCombatOrKnockdown(frontNpc)) {
         StudioGuardMessage("面前的角色正在战斗或倒地，等角色恢复后再打开 MetaHead Studio界面。",
@@ -12537,6 +12629,7 @@ void OpenStudioSessionOnMain() {
         g_fw.SetStudioTargetLocked(initialTarget);
         ++g_fw.studioSession;
         g_fw.nextGalleryThumbnail = 0;
+        g_fw.lastNearbyRosterScanMs=0;
         ++g_fw.uiStateRevision;
     }
 
@@ -12547,18 +12640,21 @@ void OpenStudioSessionOnMain() {
     }
     g_fw.CommitStudioShortcuts(g_uiBridge.DrainCommandsOnMain());
 
+    TraceStudio("overlay");
     g_studioCam.BeginSessionOnMain(initialTarget, g_fw.studioSession);
+    if (!g_studioCam.sessionActive) return;
+    g_previousDrawCount=g_successfulDraws.load(std::memory_order_acquire);
+    g_drawWatch.begin(GetTickCount64());
     g_pointerEpoch.fetch_add(1, std::memory_order_release);
-    g_studioOpen.store(true, std::memory_order_release);
-    SuppressWin32CursorOnMainThread(true);
-
-    // 4. Synchronize scene & publish initial snapshot for immediate frame-0 rendering
+    TraceStudio("snapshot");
     {
         std::lock_guard lock(g_fw.mtx);
-        g_fw.SyncActorLocked(initialTarget,false,"studio_opened");
-        g_fw.UpdateStudioPortraitLightsLocked();
         g_fw.PublishUiBridgeSnapshotLocked();
     }
+    // Only expose the new session to render and input after its snapshot exists.
+    g_studioOpen.store(true, std::memory_order_release);
+    SuppressWin32CursorOnMainThread(true);
+    TraceStudio("await_draw");
 
     if (g_log) {
         g_log->info(
@@ -12626,6 +12722,9 @@ void CloseStudioSessionOnMain(bool handingOffToSystemMenu = false) {
         g_fw.UpdateStudioPortraitLightsLocked();
     }
 
+    TraceStudio("closed");
+    if (g_cfg.enableStudioExtensions && g_extensionSession.Close(g_extensionEvents,g_cfg.preserveCamera) && g_log)
+        g_log->warn("[Extension] close callback disabled");
     if (g_log) {
         g_log->info("[Studio] Closed MetaHead Studio (per-savegame assignments persist via SKSE Cosave 'MHFW')");
     }
@@ -12863,6 +12962,7 @@ bool ConsumeStudioInput(RE::InputEvent* const* a_events) {
 
     // Normal gameplay mode: listen for `F2` (`studioHotkeyDIK` + optional modifiers) and `F11` (`0x57`)
     bool swallowedStudioToggle = false;
+    bool containsRelease = false;
     if (ui && !ui->GameIsPaused() && !IsBlockingSystemMenuOpen(ui)) {
         const bool ctrlHeld  = ((GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0);
         const bool altHeld   = ((GetAsyncKeyState(VK_MENU)    & 0x8000) != 0);
@@ -12872,6 +12972,7 @@ bool ConsumeStudioInput(RE::InputEvent* const* a_events) {
         for (auto* e = *a_events; e; e = e->next) {
             auto* btn = e->AsButtonEvent();
             if (!btn) continue;
+            containsRelease |= btn->IsUp();
             const auto action = g_cfg.GameplayButton(*btn, RE::INPUT_DEVICE::kKeyboard, ctrlHeld, altHeld, shiftHeld);
             if (action == Shortcut::OpenStudio) {
                 g_wantToggleStudio.store(true, std::memory_order_release);
@@ -12890,7 +12991,9 @@ bool ConsumeStudioInput(RE::InputEvent* const* a_events) {
         }
     }
 
-    return swallowedStudioToggle;
+    // kStop consumes the entire chain. A run/sprint/POV release sharing
+    // this poll must reach the engine, even when a shortcut also fired.
+    return swallowedStudioToggle && !containsRelease;
 }
 
 // ============================================================================
@@ -12979,6 +13082,9 @@ struct MetaHeadFlightRecorder {
         std::uint64_t              frameIdx = 0;
         double                     dtMs = 0.0;
         bool                       studioOpen = false;
+        bool cameraReady{}, playerBody{}, bodyCulled{}, playerArms{}, armsCulled{};
+        bool sprinting{}, preserveCamera{}, leasedBody{};
+        int cameraState=-1;
         float                      camPos[3]{};
         float                      camFwd[3]{};
         std::vector<ActorFrameSnap> actors;
@@ -13136,7 +13242,24 @@ struct MetaHeadFlightRecorder {
         fr.dtMs       = rawDt * 1000.0;
         fr.studioOpen = g_studioOpen.load(std::memory_order_relaxed);
 
-        const RE::NiPoint3 cp = RE::PlayerCamera::GetActiveCameraPosition();
+        auto* camera=RE::PlayerCamera::GetSingleton();
+        fr.cameraReady=camera && camera->cameraRoot && camera->currentState;
+        if (fr.cameraReady) {
+            for (int i=0;i<RE::CameraStates::kTotal;++i)
+                if (camera->currentState==camera->GetRuntimeData().cameraStates[i]) fr.cameraState=i;
+        }
+        fr.preserveCamera=g_cfg.preserveCamera;
+        if (auto* player=RE::PlayerCharacter::GetSingleton()) {
+            auto* body=player->Get3D(false);
+            auto* arms=player->Get3D(true);
+            fr.playerBody=body!=nullptr;
+            fr.bodyCulled=body && body->GetAppCulled();
+            fr.playerArms=arms && arms!=body;
+            fr.armsCulled=fr.playerArms && arms->GetAppCulled();
+            fr.leasedBody=body && g_studioCam.previewCamera.models.body.node.get()==body;
+            fr.sprinting=player->AsActorState() && player->AsActorState()->IsSprinting();
+        }
+        const RE::NiPoint3 cp = fr.cameraReady ? RE::PlayerCamera::GetActiveCameraPosition() : RE::NiPoint3{};
         fr.camPos[0] = cp.x; fr.camPos[1] = cp.y; fr.camPos[2] = cp.z;
         fr.camFwd[0] = 0.0f; fr.camFwd[1] = 1.0f; fr.camFwd[2] = 0.0f;
         if (auto* pcam = RE::PlayerCamera::GetSingleton(); pcam && pcam->cameraRoot) {
@@ -13147,15 +13270,15 @@ struct MetaHeadFlightRecorder {
             if (fl > 1e-5f) { fr.camFwd[0] = fx / fl; fr.camFwd[1] = fy / fl; fr.camFwd[2] = fz / fl; }
         }
 
-        std::vector<RE::Actor*> targets;
+        std::vector<RE::NiPointer<RE::Actor>> targets;
         auto addTarget = [&](RE::Actor* a) {
             if (!a || a->IsDisabled() || a->IsDeleted() || !a->Get3D(false)) return;
-            for (auto* ex : targets) if (ex == a) return;
-            targets.push_back(a);
+            for (const auto& ex : targets) if (ex.get() == a) return;
+            targets.emplace_back(a);
         };
         auto* pc = RE::PlayerCharacter::GetSingleton();
         addTarget(pc);
-        if (RE::Actor* frontNpc = DetectFrontSelectedNpcBeforeOpen()) addTarget(frontNpc);
+        if (auto frontNpc = DetectFrontSelectedNpcBeforeOpen()) addTarget(frontNpc.get());
         {
             std::lock_guard<std::mutex> lk(g_fw.mtx);
             if (g_fw.selectedStudioActor != 0u) {
@@ -13164,22 +13287,23 @@ struct MetaHeadFlightRecorder {
             if (auto front=g_fw.sessionFrontNpc.get()) addTarget(front.get());
         }
         if (auto* pl = RE::ProcessLists::GetSingleton()) {
-            std::vector<std::pair<float, RE::Actor*>> nearActors;
+            std::vector<std::pair<float, RE::NiPointer<RE::Actor>>> nearActors;
             for (auto& h : pl->highActorHandles) {
                 auto a = h.get();
                 if (!a || !a->IsHumanoid() || a->IsDisabled() || !a->Get3D(false)) continue;
                 const float d = cp.GetDistance(a->GetPosition());
-                if (d <= 1450.0f) nearActors.emplace_back(d, a.get());
+                if (d <= 1450.0f) nearActors.emplace_back(d, a);
             }
             std::sort(nearActors.begin(), nearActors.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
             for (const auto& kv : nearActors) {
                 if (targets.size() >= 6u) break;
-                addTarget(kv.second);
+                addTarget(kv.second.get());
             }
         }
 
         const bool captureHeavyDetails = (fr.frameIdx % 120u == 0u);
-        for (RE::Actor* a : targets) {
+        for (const auto& retained : targets) {
+            RE::Actor* a=retained.get();
             ActorFrameSnap as{};
             as.formID = a->GetFormID();
             if (const char* nm = a->GetDisplayFullName()) as.name = nm;
@@ -13439,6 +13563,15 @@ struct MetaHeadFlightRecorder {
             w.Key("f"); w.Uint64(fr.frameIdx);
             w.Key("dt_ms"); writeNumber(fr.dtMs);
             w.Key("studio_open"); w.Bool(fr.studioOpen);
+            w.Key("camera_ready"); w.Bool(fr.cameraReady);
+            w.Key("camera_state"); w.Int(fr.cameraState);
+            w.Key("preserve_camera"); w.Bool(fr.preserveCamera);
+            w.Key("body_present"); w.Bool(fr.playerBody);
+            w.Key("body_culled"); w.Bool(fr.bodyCulled);
+            w.Key("body_leased"); w.Bool(fr.leasedBody);
+            w.Key("separate_arms"); w.Bool(fr.playerArms);
+            w.Key("arms_culled"); w.Bool(fr.armsCulled);
+            w.Key("sprinting"); w.Bool(fr.sprinting);
             writeArr("cam_pos", fr.camPos, 3);
             writeArr("cam_fwd", fr.camFwd, 3);
             w.Key("actors");
@@ -13639,6 +13772,21 @@ void UpdateStudioOnGameThread() {
     auto* activePlayer = studioActive ? RE::PlayerCharacter::GetSingleton() : nullptr;
     const auto portraitActor=studioActive ? g_fw.selectedStudioHandle.get() : RE::NiPointer<RE::Actor>{};
     if (studioActive) {
+        auto* liveCamera=RE::PlayerCamera::GetSingleton();
+        const auto count=g_successfulDraws.load(std::memory_order_acquire);
+        const bool drew=g_drawnStudioSession.load(std::memory_order_acquire)==g_fw.studioSession &&
+            count!=std::exchange(g_previousDrawCount,count);
+        const bool firstDraw=drew && !g_drawWatch.started;
+        const bool lostDraw=g_drawWatch.lost(nowMs,drew);
+        if (firstDraw) TraceStudio("first_draw");
+        if (!liveCamera || !liveCamera->cameraRoot || !liveCamera->currentState ||
+            !activePlayer || !activePlayer->Get3D(false) || lostDraw) {
+            TraceStudio(lostDraw?"draw_timeout":"scene_lost");
+            CloseStudioSessionOnMain(true);
+            if (lostDraw) StudioGuardMessage("未能持续绘制工作台，已归还操作。请检查 HUD 模组。",
+                "Studio stopped drawing and released controls. Check HUD mods.");
+            return;
+        }
         const bool pausedHere = pauseState == metahead::PortraitPause::Editing;
         if (pausedHere && !g_studioCam.observedPause) {
             g_studioCam.observedPause = true;
@@ -13662,18 +13810,28 @@ void UpdateStudioOnGameThread() {
     const bool doOpen   = g_wantOpenStudio.exchange(false, std::memory_order_acq_rel);
     const bool doClose  = g_wantCloseStudio.exchange(false, std::memory_order_acq_rel);
 
-    if (doClose) {
+    if (doClose || (doToggle && studioActive)) {
+        g_openGate={};
         CloseStudioSessionOnMain();
         return;
     }
-    if (doToggle) {
-        if (g_studioOpen.load(std::memory_order_relaxed)) {
-            CloseStudioSessionOnMain();
+    const bool lostFocus=g_cancelPendingOpen.exchange(false);
+    if (!studioActive && (doToggle || doOpen || g_openGate.waiting)) {
+        auto* controls=RE::PlayerControls::GetSingleton();
+        const bool held=controls &&
+            ((controls->runHandler && controls->runHandler->heldStateActive) ||
+             (controls->sprintHandler && controls->sprintHandler->heldStateActive) ||
+             (controls->togglePOVHandler && (controls->togglePOVHandler->heldStateActive ||
+                                             controls->togglePOVHandler->pressRegistered)));
+        const auto action=g_openGate.poll(doToggle || doOpen,blockedOrPaused || (lostFocus && !doToggle && !doOpen),held,nowMs);
+        if (action==metahead::StudioOpenGate::Action::timeout) {
+            StudioGuardMessage("请松开移动和视角按键后再试。","Release run, sprint and POV before opening Studio.");
+        } else if (action==metahead::StudioOpenGate::Action::open) {
+            OpenStudioSessionOnMain();
+            // The old closed-state snapshot must not run a gameplay scan or a
+            // second portrait update in the same frame as the open request.
             return;
         }
-        if (!blockedOrPaused) OpenStudioSessionOnMain();
-    } else if (doOpen && !blockedOrPaused && !g_studioOpen.load(std::memory_order_relaxed)) {
-        OpenStudioSessionOnMain();
     }
 
     if (g_postMenuResyncDeadlineMs != 0 && nowMs >= g_postMenuResyncDeadlineMs && !systemMenuOpen) {
@@ -13705,7 +13863,26 @@ void UpdateStudioOnGameThread() {
 
     if (g_studioOpen.load(std::memory_order_relaxed)) {
         SuppressWin32CursorOnMainThread(false);
-        g_fw.ProcessStudioFrameOnMain(dt);
+        if (g_studioCam.observedPause && g_drawWatch.started &&
+            !g_wantCloseStudio.load(std::memory_order_acquire)) {
+            const bool initial=std::exchange(g_studioCam.firstPortraitFrame,false);
+            if (initial && !g_cfg.preserveCamera && metahead_fw::StudioTargetAvailable(portraitActor.get())) {
+                // A failed/hidden overlay must never cause a forced actor sync.
+                // Re-resolve the actor after pause and after a submitted UI draw.
+                TraceStudio("sync");
+                std::lock_guard lock(g_fw.mtx);
+                g_fw.SyncActorLocked(portraitActor.get(),false,"studio_opened");
+            }
+            if (initial) TraceStudio("portrait");
+            g_fw.ProcessStudioFrameOnMain(dt);
+            if (!g_wantCloseStudio.load() && g_studioOpen.load()) {
+                if (initial && g_cfg.enableStudioExtensions) TraceStudio("extensions");
+                if (g_cfg.enableStudioExtensions &&
+                    g_extensionSession.Update(g_extensionEvents,g_fw.studioSession,g_fw.selectedStudioActor,g_cfg.preserveCamera) && g_log)
+                    g_log->warn("[Extension] event callback disabled");
+                if (initial) TraceStudio("ready");
+            }
+        }
         if (!g_wantCloseStudio.load() && g_studioCam.observedPause && g_studioCam.trackedFid) {
             g_fw.ProcessOneScheduledActor(nowMs,g_studioCam.trackedFid);
         }
@@ -13726,14 +13903,48 @@ void UpdateStudioOnGameThread() {
     g_flightRecorder.TickOnMain(rawDt, systemMenuOpen);
 }
 
-metahead_fw::StudioFrameQueue g_studioFrames;
+// Only handle C++ exceptions at the SKSE boundary. Do not mask native faults.
+// Drop stale preview inputs instead of committing partially processed UI commands.
+void AbortStudioFrame() noexcept {
+    const bool active=g_studioOpen.exchange(false) || g_studioCam.sessionActive;
+    if (!active) return;
+    TraceStudio("frame_exception");
+    g_openGate={};
+    g_extensionSession={};
+    g_wantCloseStudio.store(false);
+    g_wantToggleStudio.store(false);
+    g_wantOpenStudio.store(false);
+    g_imguiWantTextInput.store(false);
+    g_uiBridge.SetHotkeyCaptureFromRender(false);
+    try { g_studioCam.EndSessionOnMain(true); } catch (...) {
+        g_studioCam.previewCamera.models.Restore();
+    }
+    try {
+        std::lock_guard lock(g_fw.mtx);
+        g_fw.pendingStudioHead.reset();
+        g_fw.EndOriginalPreviewLocked();
+        g_fw.UpdateStudioPortraitLightsLocked();
+    } catch (...) {}
+    try { StudioGuardMessage("工作台初始化或编辑中断，已结束预览。", "Studio could not continue. Preview closed."); }
+    catch (...) {}
+}
 
 void RequestStudioGameFrame() {
     if (!g_gameReady.load(std::memory_order_acquire) || !g_tasks) return;
     const auto epoch = g_epoch.load();
-    g_studioFrames.Request([](auto task) { g_tasks->AddTask(std::move(task)); }, [epoch] {
-        if (g_epoch.load() == epoch) UpdateStudioOnGameThread();
-    });
+    try {
+        g_studioFrames.Request([](auto task) { g_tasks->AddTask(std::move(task)); }, [epoch] {
+            if (g_epoch.load()!=epoch || !g_gameReady.load()) return;
+            try { UpdateStudioOnGameThread(); }
+            catch (...) {
+                AbortStudioFrame();
+                if (g_log) g_log->error("[Studio] game-thread C++ exception");
+            }
+        });
+    } catch (...) {
+        // The queue ticket was released. Retry on the next poll.
+        if (g_studioOpen.load()) g_wantCloseStudio.store(true);
+    }
 }
 
 // Called once for the selected HUD/cursor draw. Actor and camera access stays on the SKSE game thread.
@@ -13762,7 +13973,9 @@ std::uint64_t                g_windowStartMainFrames = 0;
 bool                         g_wasAppFocused = true;
 
 bool EnsureImGuiInitializedOnRenderThread(ID3D11Device* dev, ID3D11DeviceContext* ctx, UINT uiHeight) {
-    if (g_imguiReady && g_imguiCtx) return true;
+    static ID3D11Device* boundDevice=nullptr;
+    static ID3D11DeviceContext* boundContext=nullptr;
+    if (g_imguiReady && g_imguiCtx) return dev==boundDevice && ctx==boundContext;
     if (!dev || !ctx) return false;
 
     QueryPerformanceFrequency(&g_renderQpcFreq);
@@ -13790,6 +14003,8 @@ bool EnsureImGuiInitializedOnRenderThread(ID3D11Device* dev, ID3D11DeviceContext
         return false;
     }
 
+    boundDevice=dev;
+    boundContext=ctx;
     g_imguiReady = true;
     ImGui::SetCurrentContext(prevCtx);
     if (g_log) {
@@ -13804,7 +14019,10 @@ std::atomic<WNDPROC>       g_origSkyrimWndProc{ nullptr };
 std::atomic<HWND>          g_hookedSkyrimHwnd{ nullptr };
 
 LRESULT CALLBACK HookedSkyrimWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
-    if (uMsg==WM_ACTIVATEAPP) g_activationChanged.store(true,std::memory_order_relaxed);
+    if (uMsg==WM_ACTIVATEAPP) {
+        g_activationChanged.store(true,std::memory_order_relaxed);
+        if (!wParam) g_cancelPendingOpen.store(true);
+    }
     if (g_studioOpen.load(std::memory_order_relaxed)) {
         if (uMsg == WM_KILLFOCUS) {
             RE::BSSpinLockGuard lk(g_inputBridge.lock);
@@ -13841,7 +14059,7 @@ void EnsureStudioWndProcHookInstalled(HWND hwnd) noexcept {
     g_hookedSkyrimHwnd.store(hwnd, std::memory_order_release);
 }
 
-void PreWarmStudioImGuiAtlasOnce() noexcept {
+void PreWarmStudioImGuiAtlasOnce() {
     static bool s_prewarmed = false;
     if (s_prewarmed) return;
     auto* renderer = RE::BSGraphics::Renderer::GetSingleton();
@@ -13885,6 +14103,7 @@ void RenderStudioImGuiOverlay(bool cursorPass) {
     std::array<ComPtr<ID3D11RenderTargetView>, D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT> heldTargets;
     ComPtr<ID3D11DepthStencilView> prevDsv;
     ID3D11RenderTargetView* targetRtv = nullptr;
+    ComPtr<ID3D11RenderTargetView> retainedFallback;
     {
         RendererLockGuard renderLock(renderer);
         ctx->OMGetRenderTargets(static_cast<UINT>(originalTargets.size()), originalTargets.data(), &prevDsv);
@@ -13898,6 +14117,7 @@ void RenderStudioImGuiOverlay(bool cursorPass) {
         if (!targetRtv) {
             targetRtv = reinterpret_cast<ID3D11RenderTargetView*>(rdata.renderWindows[0].renderView);
         }
+        if (!originalTargets.front()) retainedFallback=targetRtv;
     }
     if (!targetRtv) return;
 
@@ -14267,22 +14487,34 @@ void RenderStudioImGuiOverlay(bool cursorPass) {
     }
     g_imguiWantTextInput.store(io.WantTextInput, std::memory_order_relaxed);
     g_imguiPopupOpen.store(ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId), std::memory_order_relaxed);
+    metahead::StudioDrawReceipt receipt;
+    if (!uiFaulted) receipt.append();
     ImGui::Render();
 
     // Bind UI RTV without depth-stencil so 2D Atelier glass & vector cursor never clip against scene depth
     {
         RendererLockGuard renderLock(renderer);
+        UINT targetCount = static_cast<UINT>(originalTargets.size());
+        while (targetCount && !originalTargets[targetCount-1]) --targetCount;
+        struct RestoreTargets {
+            ID3D11DeviceContext* ctx;
+            UINT count;
+            ID3D11RenderTargetView* const* targets;
+            ID3D11DepthStencilView* depth;
+            ~RestoreTargets() { ctx->OMSetRenderTargets(count,targets,depth); }
+        } restore{ctx,targetCount,originalTargets.data(),prevDsv.Get()};
         ctx->OMSetRenderTargets(1, &targetRtv, nullptr);
         // The ImGui DX11 backend sets its UI viewport and restores the complete viewport array.
         SavedStudioShaderStage<ID3D11HullShader> hull(ctx, &ID3D11DeviceContext::HSGetShader, &ID3D11DeviceContext::HSSetShader);
         SavedStudioShaderStage<ID3D11DomainShader> domain(ctx, &ID3D11DeviceContext::DSGetShader, &ID3D11DeviceContext::DSSetShader);
         SavedStudioShaderStage<ID3D11ComputeShader> compute(ctx, &ID3D11DeviceContext::CSGetShader, &ID3D11DeviceContext::CSSetShader);
         ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
-        UINT targetCount = static_cast<UINT>(originalTargets.size());
-        while (targetCount && !originalTargets[targetCount - 1]) --targetCount;
-        ctx->OMSetRenderTargets(targetCount, originalTargets.data(), prevDsv.Get());
+
     }
-    if (!uiFaulted && frameSnapshot) g_drawnStudioSession.store(frameSnapshot->studioSession, std::memory_order_release);
+    if (receipt.submitted && frameSnapshot && ImGui::GetDrawData() && ImGui::GetDrawData()->TotalVtxCount>0) {
+        g_drawnStudioSession.store(frameSnapshot->studioSession, std::memory_order_release);
+        g_successfulDraws.fetch_add(1,std::memory_order_release);
+    }
 
     ImGui::SetCurrentContext(prevImGuiCtx);
     LARGE_INTEGER drawEnd{};
@@ -14302,6 +14534,21 @@ void RenderStudioImGuiOverlay(bool cursorPass) {
     }
 }
 
+// Prewarm, input conversion and atlas upload also run inside the hook.
+// If a backend throws, never resume a partially constructed ImGui frame.
+template<class Work>
+void GuardStudioRender(Work work) noexcept {
+    if (g_renderSuspended.load()) return;
+    auto* previous=ImGui::GetCurrentContext();
+    try { work(); }
+    catch (...) {
+        g_renderSuspended.store(true);
+        ImGui::SetCurrentContext(previous);
+        if (g_studioOpen.load()) g_wantCloseStudio.store(true);
+        if (g_log) g_log->error("[Studio] render C++ exception");
+    }
+}
+
 void HookedCursorMenuPostDisplay(RE::IMenu* a_menu) {
     if (!g_gameReady.load(std::memory_order_acquire)) {
         g_origCursorMenuPostDisplay(a_menu);
@@ -14309,7 +14556,7 @@ void HookedCursorMenuPostDisplay(RE::IMenu* a_menu) {
     }
     FlushPendingNeckNormalBuffers();
     if (g_studioOpen.load(std::memory_order_acquire) && a_menu) {
-        RenderStudioImGuiOverlay(true);
+        GuardStudioRender([]{ RenderStudioImGuiOverlay(true); });
         // Draw the cursor movie supplied by the active load order above the Studio panels.
     }
     g_origCursorMenuPostDisplay(a_menu);
@@ -14319,7 +14566,7 @@ void HookedHudMenuPostDisplay(RE::IMenu* menu) {
     g_origHudMenuPostDisplay(menu);
     if (!g_gameReady.load(std::memory_order_acquire)) return;
     FlushPendingNeckNormalBuffers();
-    PreWarmStudioImGuiAtlasOnce();
+    GuardStudioRender([]{ PreWarmStudioImGuiAtlasOnce(); });
     if (!g_studioOpen.load(std::memory_order_acquire)) {
         g_studioCursorInitialized = false;
         return;
@@ -14340,7 +14587,7 @@ void HookedHudMenuPostDisplay(RE::IMenu* menu) {
             return;
         }
     }
-    RenderStudioImGuiOverlay(false);
+    GuardStudioRender([]{ RenderStudioImGuiOverlay(false); });
 }
 
 class StudioInputSink final : public RE::BSTEventSink<RE::InputEvent*> {
@@ -14821,6 +15068,9 @@ void OnSKSEMessage(SKSE::MessagingInterface::Message* msg) {
                 g_cfg.LoadFromText(std::string_view(reinterpret_cast<const char*>(iniBytes.data()), iniBytes.size()));
             }
             iniBytes.clear();
+            if (ReadVirtualAssetBytes("SKSE\\Plugins\\MetaHeadStudioCompatibility.ini",iniBytes) && !iniBytes.empty())
+                g_cfg.LoadCompatibility({reinterpret_cast<const char*>(iniBytes.data()),iniBytes.size()});
+            iniBytes.clear();
             if (ReadVirtualAssetBytes("SKSE\\Plugins\\MetaHeadStudioInstall.ini",iniBytes) && !iniBytes.empty())
                 g_cfg.ApplyInstallOptions({reinterpret_cast<const char*>(iniBytes.data()),iniBytes.size()});
             else {
@@ -14850,7 +15100,7 @@ void OnSKSEMessage(SKSE::MessagingInterface::Message* msg) {
             g_fsmpExtendedPalette=fsmp && metahead::hasFsmpExtendedPaletteSupport(fsmp->version);
             if (g_log) g_log->info("External hair capability: FSMP={:08X} ({}) extendedPalette={}",
                 fsmp ? fsmp->version : 0u, fsmp ? fsmp->version : 0u, g_fsmpExtendedPalette);
-            EnsureBtpsApi();
+            // Defer optional selection until a third-person pick is actually needed.
             if (auto* ui = RE::UI::GetSingleton()) {
                 ui->Register(kStudioOverlayMenu, +[]() -> RE::IMenu* { return new StudioOverlayMenuToken(); });
             }
@@ -14975,7 +15225,12 @@ void RunExtensionLocked(const MHS_Request& request,MHS_Result& result) {
         return;
     }
     auto* actor=RE::TESForm::LookupByID<RE::Actor>(request.actor);
-    if (!actor) {result.status=MHS_NOT_FOUND; return;}
+    if (!actor || actor->IsDeleted()) {result.status=MHS_NOT_FOUND; return;}
+    if (request.operation!=MHS_QUERY_ACTOR &&
+        (!metahead_fw::StudioTargetAvailable(actor) || !actor->GetFaceNodeSkinned())) {
+        result.status=MHS_ACTOR_UNLOADED;
+        return;
+    }
     if (request.operation==MHS_SKIN_CHANGED) {
         if (!actor->GetFaceNodeSkinned()) {result.status=MHS_ACTOR_UNLOADED;return;}
         const auto it=g_fw.slots.find(request.actor);
@@ -15085,6 +15340,7 @@ uint32_t SubmitForSession(const MHS_Request* input,MHS_Callback callback,void* u
 }
 
 uint32_t SubmitExtension(const MHS_Request* input,MHS_Callback callback,void* user) noexcept {
+    if (g_gameReady.load(std::memory_order_acquire) && !g_cfg.enableStudioExtensions) return MHS_NOT_READY;
     return SubmitForSession(input, callback, user, g_epoch.load());
 }
 
@@ -15099,6 +15355,15 @@ extern "C" __declspec(dllexport) const MHS_API* MetaHeadStudio_GetAPI(uint32_t v
         +[](uint64_t token)->uint32_t { return g_extensionActions.Remove(token); }};
     static const MHS_API3 v3{{{sizeof(MHS_API3),MHS_ABI_V3,&SubmitExtension},
         v2.register_action,v2.unregister_action},MHS_CAP_ORIGINAL_FACE_PARTS|MHS_CAP_EXPLICIT_HAIR_FIT|MHS_CAP_SKIN_CHANGED};
+    static const MHS_API4 v4{{{{sizeof(MHS_API4),MHS_ABI_V4,&SubmitExtension},
+        v2.register_action,v2.unregister_action},v3.capabilities|MHS_CAP_STUDIO_EVENTS},
+        +[](const MHS_Subscription* input,uint64_t* token)->uint32_t {
+            try { return g_extensionEvents.Add(input,token); } catch (...) { return MHS_INTERNAL_ERROR; }
+        },
+        +[](uint64_t token)->uint32_t {
+            try { return g_extensionEvents.Remove(token); } catch (...) { return MHS_INTERNAL_ERROR; }
+        }};
+    if (version==MHS_ABI_V4) return &v4.v3.v2.base;
     if (version==MHS_ABI_V3) return &v3.v2.base;
     if (version==MHS_ABI_V2) return &v2.base;
     return version==MHS_ABI_V1 ? &api : nullptr;

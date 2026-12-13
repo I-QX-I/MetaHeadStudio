@@ -29,17 +29,31 @@ public:
         return last == 0 || (nowMs >= last && nowMs - last >= 100);
     }
 
+    void Reset() noexcept {
+        // Old queued callbacks cannot clear a newer request after a load.
+        auto previous=ticket.load(std::memory_order_acquire);
+        while (!ticket.compare_exchange_weak(previous,(previous|std::uint64_t{1})+1)) {}
+        lastPresentation.store(0,std::memory_order_release);
+    }
+
     template<class Schedule, class Frame>
     void Request(Schedule schedule, Frame frame) {
-        if (pending.exchange(true, std::memory_order_acq_rel)) return;
-        schedule([this, frame] {
-            pending.store(false, std::memory_order_release);
-            frame();
-        });
+        auto idle=ticket.load(std::memory_order_acquire);
+        if ((idle & 1u) || !ticket.compare_exchange_strong(idle,idle+1)) return;
+        try {
+            schedule([this, idle, frame] {
+                auto pending=idle+1;
+                if (ticket.compare_exchange_strong(pending,idle+2)) frame();
+            });
+        } catch (...) {
+            auto pending=idle+1;
+            ticket.compare_exchange_strong(pending,idle+2);
+            throw;
+        }
     }
 
 private:
-    std::atomic<bool> pending{false};
+    std::atomic<std::uint64_t> ticket{0};
     std::atomic<std::uint64_t> lastPresentation{0};
 };
 

@@ -3298,7 +3298,15 @@ inline void DrawInspector(StudioFrame& f) {
             sess.dismissedVfsWarn.clear();
         }
         float bodyTopY = P0.y + headerH + 1.0f;
-        if (snap.poseLocked) {
+        if (snap.preserveCamera) {
+            ImGui::SetCursorScreenPos(ImVec2(cx0 + padX, bodyTopY + 5.0f*s));
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + std::max(1.f,cw - 2.0f*padX));
+            ImGui::TextUnformatted(f.T("兼容模式保留游戏镜头。可在左上角选择角色，关闭后移除兼容补丁可恢复人像镜头。",
+                "Compatibility mode keeps your game camera. Choose a character at the top left. Remove the compatibility patch to restore portrait controls."));
+            detail::HookItem("##preserveCamera");
+            ImGui::PopTextWrapPos();
+            bodyTopY=ImGui::GetItemRectMax().y + 6.f*s;
+        } else if (snap.poseLocked) {
             ImGui::SetCursorScreenPos(ImVec2(cx0 + padX, bodyTopY + 5.0f*s));
             ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + std::max(1.f,cw - 2.0f*padX));
             ImGui::TextUnformatted(snap.leftDragTurnsHead
@@ -3577,7 +3585,7 @@ inline void DrawLuxuryStudioAtelier(
     // for 1..N frames on every head/groom click, causing whole-interface strobe flicker.
     // `f.RequestHead` and `PushStateEditFromRender` already guard against concurrent requests.
     DrawTargetBar(f);
-    DrawStageDock(f);
+    if (!snap.preserveCamera) DrawStageDock(f);
     DrawInspector(f);
 
     if (sess.hairViewportDragMode) {

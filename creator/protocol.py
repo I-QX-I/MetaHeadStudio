@@ -35,7 +35,32 @@ def load_json_strict(text):
             require(k not in obj,"Duplicate JSON key: "+str(k))
             obj[k]=v
         return obj
-    return json.loads(text,object_pairs_hook=no_dupes)
+    def bad_constant(name):
+        raise ValueError("Non-finite JSON value: "+name)
+    try:
+        data=json.loads(text.removeprefix("\ufeff"),object_pairs_hook=no_dupes,parse_constant=bad_constant)
+    except RecursionError as exc:
+        raise ValueError("JSON nesting exceeds 64 levels") from exc
+    def valid_string(value):
+        require("\0" not in value, "JSON text contains a zero byte")
+        value.encode("utf-8")  # rejects unpaired surrogates
+    stack=[(data,1)]
+    count=0
+    while stack:
+        value,depth=stack.pop()
+        count+=1
+        require(depth<=64 and count<=1<<20,"JSON exceeds runtime depth or value limits")
+        if isinstance(value,dict):
+            for key,child in value.items():
+                valid_string(key)
+                stack.append((child,depth+1))
+        elif isinstance(value,list):
+            stack.extend((v,depth+1) for v in value)
+        elif isinstance(value,str):
+            valid_string(value)
+        elif isinstance(value,float):
+            require(math.isfinite(value),"Non-finite JSON number")
+    return data
 
 def check_fiber_budget(count,rings):
     require(type(count) is int and 700<=count<=43690 and type(rings) is int and 6<=rings<=12
@@ -377,7 +402,10 @@ def verify_pack(data):
 
 
 def verify_head_assets(data,file,records=None):
-    m=load_json_strict(file.read_text("utf8"));pid=m["pack_id"]
+    require(file.stat().st_size<=4*1024**2,"Head manifest exceeds 4 MiB")
+    m=load_json_strict(file.read_text("utf8"))
+    require(isinstance(m,dict) and isinstance(m.get("pack_id"),str),"Missing pack_id")
+    pid=m["pack_id"]
     require(m["schema"] in ("metahead-pack/6",RESOURCE_SCHEMA) and re.fullmatch(r"[a-z0-9][a-z0-9_-]{1,47}",pid)
             and not is_windows_reserved(pid) and file.parent.name==m["folder"]==pid,"Manifest identity or version")
     if "neutral_ear_tuck_deg" in m:
@@ -396,13 +424,14 @@ def verify_head_assets(data,file,records=None):
     if "requires" in m:
         req=m["requires"]
         require(isinstance(req,dict),"requires must be an object")
+        require(set(req)<= {"framework","features"},"Unknown mandatory requirement in requires")
         if "framework" in req:
             fw=req["framework"]
             require(isinstance(fw,str) and re.fullmatch(r"[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}",fw),
                     "requires.framework must be a 'major.minor.patch' string")
         if "features" in req:
             feats=req["features"]
-            require(isinstance(feats,list) and all(isinstance(f,str) and f in KNOWN_PACK_FEATURES for f in feats),
+            require(isinstance(feats,list) and all(isinstance(f,str) and f in KNOWN_PACK_FEATURES for f in feats) and len(set(feats))==len(feats),
                     "requires.features contains an unsupported feature name")
     for f in REQUIRED:require((file.parent/f).is_file() and (file.parent/f).stat().st_size>0,f)
     c=m["core_headparts"];names=c["core_geometry_nodes"]
