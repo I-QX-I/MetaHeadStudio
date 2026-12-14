@@ -61,7 +61,7 @@ inline bool ReadSmallTextFile(const fs::path& path, std::size_t limit, std::stri
 inline constexpr std::string_view kLegacyPackSchema = "metahead-pack/6";
 // Framework release the pack "requires" block is compared with. plugin_main.cpp
 // static_asserts that it equals the VERSION file used for the DLL resource.
-inline constexpr std::array<int, 3> kFrameworkReleaseVersion{ 3, 5, 50 };
+inline constexpr std::array<int, 3> kFrameworkReleaseVersion{ 3, 5, 51 };
 
 inline constexpr bool helgenIntroBlocksStudio(unsigned stage, bool wearingPlayerCuffs, bool inQuestScene,
     bool scriptedControls, bool seated) noexcept {

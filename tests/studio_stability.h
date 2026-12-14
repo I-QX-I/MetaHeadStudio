@@ -11,6 +11,30 @@ static void checkStabilityAndEvents() {
     check(cfg.preserveCamera && cfg.enableBtps && cfg.traceStudioOpen && !cfg.enableStudioExtensions && cfg.uiLanguage=="zh" &&
         cfg.studioHotkeyDIK==0x3c,"Compatibility overlay changed unrelated settings");
     using Open=StudioOpenGate::Action;
+    {
+        StudioWindowFocus focus;
+        StudioOpenGate gate;
+        auto sample=focus.poll(0,0);
+        check(!sample.focused && sample.blockOpen(true),"No HWND must not accept input");
+        sample=focus.poll(10,11);
+        check(sample.blockOpen(true),"Studio opened behind another window");
+        sample=focus.poll(10,10);
+        check(sample.focused && sample.changed && !sample.blockOpen(true),"Focused game cannot open");
+        gate.poll(true,sample.blockOpen(true),true,1);
+        sample=focus.poll(10,0);
+        check(sample.changed && !sample.focused && sample.blockOpen(false),"Lost foreground");
+        gate.poll(false,sample.blockOpen(false),false,2);
+        sample=focus.poll(10,10);
+        check(sample.changed && !gate.waiting && gate.poll(false,sample.blockOpen(false),false,3)==Open::none,
+            "Returned to stale Studio request");
+        sample=focus.poll(10,10);
+        check(!sample.changed && !sample.blockOpen(false),"Repeated input reset while focused");
+        gate.poll(true,false,true,4);
+        sample=focus.poll(11,11);
+        check(sample.changed && gate.poll(false,sample.blockOpen(false),false,5)==Open::none && !gate.waiting,
+            "Held request crossed a window replacement");
+        check(gate.poll(true,sample.blockOpen(true),false,6)==Open::open,"New window refused fresh request");
+    }
     for (unsigned i=0;i<10000;++i) {
         StudioOpenGate gate;
         const uint64_t now=uint64_t(i)*5000;

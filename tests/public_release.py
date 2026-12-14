@@ -1,4 +1,4 @@
-"""Verify the frozen public 3.5.50 distribution independently of any locally built DLL."""
+"""Verify the frozen public 1.01 distribution independently of any locally built DLL."""
 import argparse
 from hashlib import sha256
 from pathlib import Path
@@ -8,16 +8,22 @@ import sys
 import tempfile
 import time
 from urllib.request import urlopen
+from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from check_head import check_manifest, read_one
 
-TAG = "v3.5.50"
+TAG = "v1.01"
+PRODUCT = (ROOT / "VERSION").read_text(encoding="ascii").strip()
+FRAMEWORK = (ROOT / "include/MetaHeadStudio/FrameworkVersion.txt").read_text(encoding="ascii").strip()
+FULL = f"MetaHeadStudio-{PRODUCT}-Framework-{FRAMEWORK}.zip"
+KIT = f"MetaHeadStudio-{PRODUCT}-Developer-Kit-{FRAMEWORK}.zip"
+OVERLAY = f"MetaHeadStudio-{PRODUCT}-{FRAMEWORK}-DLL-only.zip"
 BASE = f"https://github.com/I-QX-I/MetaHeadStudio/releases/download/{TAG}/"
 # Check the actual release list before trusting any asset names or executing any DLL.
-SUMS = "653f7b6bfe5fdf0a46fc3b3b5c0c04a19a711ce5a9d8dbc2a7982e13a2c5bb4f"
+SUMS = "7a911873e50800c49502237d5bd529fb55bc4af7617fd88966387f90ef65bc66"
 DLL = "SKSE/Plugins/MetaHeadFramework.dll"
 
 
@@ -52,8 +58,8 @@ def verify(folder, download, client, scratch):
         if not match or match[2] in packages:
             raise ValueError("Invalid asset list")
         packages[match[2]] = obtain(folder, match[2], match[1], download)
-    if "MetaHeadStudio-Developer-Kit-3.5.50.zip" not in packages:
-        raise ValueError("Missing developer kit")
+    if TAG != "v" + PRODUCT or not {FULL, OVERLAY, KIT}.issubset(packages):
+        raise ValueError("Product tag or required Studio packages do not match")
     dlls = []
     packs = set()
     for name, path in packages.items():
@@ -61,8 +67,20 @@ def verify(folder, download, client, scratch):
             names = archive.namelist()
             if archive.testzip() or len({n.casefold() for n in names}) != len(names):
                 raise ValueError(f"Corrupt or ambiguous archive {name}")
-            if name.startswith("MetaHeadStudio-Developer-Kit-"):
+            if name == FULL:
+                info = ET.fromstring(archive.read("fomod/info.xml"))
+                config = ET.fromstring(archive.read("fomod/ModuleConfig.xml"))
+                title = "MetaHead Studio " + PRODUCT
+                if (info.findtext("Version") != PRODUCT or info.findtext("Name") != title
+                        or config.findtext("moduleName") != title):
+                    raise ValueError("MO2 installer lists the wrong product version")
+                if f"docs/MetaHeadStudio/Studio-{FRAMEWORK}.md" not in names:
+                    raise ValueError("Missing current game guide")
+            if name == OVERLAY and names != [DLL]:
+                raise ValueError("Upgrade package must contain only the framework DLL")
+            if name == KIT:
                 required = {
+                    "VERSION", "include/MetaHeadStudio/FrameworkVersion.txt",
                     "creator/protocol.py", "tools/check_head.py", "requirements-dev.txt",
                     "include/MetaHeadStudio/API.h", "examples/sdk/studio_inspector.cpp",
                     "tests/public/CMakeLists.txt", "tests/extension_client.c", "tests/extension_client_cpp.cpp",
@@ -73,7 +91,8 @@ def verify(folder, download, client, scratch):
                 if missing:
                     raise ValueError(f"Incomplete developer kit: {missing}")
                 version = archive.read("include/MetaHeadStudio/FrameworkVersion.txt").decode("ascii").strip()
-                if "v" + version != TAG or b"MHS_ABI_V4" not in archive.read("include/MetaHeadStudio/API.h"):
+                if (version != FRAMEWORK or archive.read("VERSION").decode("ascii").strip() != PRODUCT
+                        or b"MHS_ABI_V4" not in archive.read("include/MetaHeadStudio/API.h")):
                     raise ValueError("Developer kit does not match the framework or API version")
             if DLL in names:
                 dlls.append(archive.read(DLL))
@@ -86,6 +105,12 @@ def verify(folder, download, client, scratch):
         raise ValueError("Pack versions do not match the release")
     if len(dlls) != 2 or dlls[0] != dlls[1]:
         raise ValueError("The full framework and DLL overlay differ")
+    if ("MetaHead Studio " + PRODUCT).encode() not in dlls[0] or b"NoWndProc-T1" in dlls[0]:
+        raise ValueError("Wrong product or test DLL in the public release")
+    # Guard the regression in the shipped binary, including linked dependencies.
+    for export in (b"SetWindowLongPtrA", b"SetWindowLongPtrW", b"SetWindowSubclass"):
+        if export + b"\x00" in dlls[0]:
+            raise ValueError(f"Unexpected window subclassing API {export!r}")
     target = scratch / "MetaHeadFramework.dll"
     target.write_bytes(dlls[0])
     subprocess.run([sys.executable, ROOT / "tests/extension_abi.py", target], check=True)

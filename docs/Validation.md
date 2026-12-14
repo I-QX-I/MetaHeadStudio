@@ -4,7 +4,7 @@
 
 ## English
 
-Use a source checkout and Python 3.12 x64 for these checks. Players can install the [release ZIPs](https://github.com/I-QX-I/MetaHeadStudio/releases/tag/v3.5.50) directly. Authors who only want to convert a DCC export can use the [portable tool](Converter.md).
+Use a source checkout and Python 3.12 x64 for these checks. Players can install the [release ZIPs](https://github.com/I-QX-I/MetaHeadStudio/releases/tag/v1.01) directly. Authors who only want to convert a DCC export can use the [portable tool](Converter.md).
 
 ### Check a /7 manifest
 
@@ -36,7 +36,7 @@ A successful full check prints **PASS assets** and exits with code zero. It chec
 
 ## 中文
 
-玩家可以直接[下载安装包](https://github.com/I-QX-I/MetaHeadStudio/releases/tag/v3.5.50)。只想把自己的 DCC 导出转换为头包时，可用[便携转换器](Converter.md)。以下命令供头包作者在源码根目录的 PowerShell 中使用，需要 Python 3.12 x64。
+玩家可以直接[下载安装包](https://github.com/I-QX-I/MetaHeadStudio/releases/tag/v1.01)。只想把自己的 DCC 导出转换为头包时，可用[便携转换器](Converter.md)。以下命令供头包作者在源码根目录的 PowerShell 中使用，需要 Python 3.12 x64。
 
 ### 快速检查清单
 
@@ -70,6 +70,6 @@ py -3.12 -m venv .venv
 | --- | --- |
 | [Public checks](https://github.com/I-QX-I/MetaHeadStudio/actions/workflows/public-checks.yml) | Windows builds of the DNA compiler, converter UI and C/C++ clients. Documentation links, schema checks, diagnostic replay, pinned release digests, default manifests and V1–V4 calls against the published DLL. Windows 工具编译、文档与协议、诊断回放、发布包校验及成品 DLL 接口调用。 |
 | [Native build](Build.md) | Rebuild the game plugin and run renderer and controller tests with a prepared SDK. 自备依赖重新编译游戏插件，执行绘制与交互回归。 |
-| [Game session](Studio-3.5.50.md) | Each mod list, camera takeover, appearance, physics, frame times and actual save recovery require in-game checks. 实机兼容性、观感、性能和真正的存档恢复均需在游戏中确认。 |
+| [Game session](Studio-3.5.51.md) | Each mod list, camera takeover, appearance, physics, frame times and actual save recovery require in-game checks. 实机兼容性、观感、性能和真正的存档恢复均需在游戏中确认。 |
 
 The public workflow tests the published DLL. Rebuilding the entire SKSE runtime requires the separate C++ SDK. 公开工作流调用已发布的 DLL，完整编译运行时还需要独立的 C++ 依赖。

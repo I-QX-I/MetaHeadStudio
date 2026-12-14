@@ -1,7 +1,7 @@
 blank_issues_enabled: true
 contact_links:
   - name: Installation and diagnostics / 安装与排查
-    url: https://github.com/I-QX-I/MetaHeadStudio/blob/main/docs/Studio-3.5.50.md
+    url: https://github.com/I-QX-I/MetaHeadStudio/blob/main/docs/Studio-3.5.51.md
     about: Installation, optional overlays, trace and rollback / 安装、兼容补丁、诊断与回退
   - name: Head pack validation / 头包校验
     url: https://github.com/I-QX-I/MetaHeadStudio/blob/main/docs/Validation.md

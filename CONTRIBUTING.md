@@ -24,7 +24,7 @@ cmake --build build/public --config Release
 ./tools/build-converter-ui.ps1 -OutputDirectory build/public/ui
 ```
 
-To test against the pinned 3.5.50 release, the next command downloads the public assets, verifies the pinned SHA-256 list and loads the verified DLL in a separate test process. For offline use replace `--download` with `--assets 'D:\Release'` pointing at all ten ZIPs and SHA256SUMS.txt.
+To test against the pinned 1.01 release (framework 3.5.51), the next command downloads the public assets, verifies the pinned SHA-256 list and loads the verified DLL in a separate test process. For offline use replace `--download` with `--assets 'D:\Release'` pointing at all ten ZIPs and SHA256SUMS.txt.
 
 ```powershell
 ./.venv/Scripts/python.exe tests/public_release.py --download --client build/public/Release/sdk_client_acceptance.exe

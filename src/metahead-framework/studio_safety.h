@@ -4,6 +4,25 @@
 
 namespace metahead {
 
+// Game-thread samples only. Keep the game and other overlays in sole control
+// of their window procedure. A replacement HWND ends the old input session.
+struct StudioWindowFocus {
+    std::uintptr_t last{};
+    struct Sample {
+        bool focused{};
+        bool changed{};
+        bool blockOpen(bool freshRequest) const noexcept {
+            return !focused || (changed && !freshRequest);
+        }
+    };
+    Sample poll(std::uintptr_t window, std::uintptr_t foreground) noexcept {
+        const auto active = window == foreground ? window : std::uintptr_t{};
+        const bool changed = active != last;
+        last = active;
+        return {active != 0, changed};
+    }
+};
+
 // Wait for the engine to receive a release before taking over input. Never
 // replay a stale request across menus, focus loss or a change of save.
 struct StudioOpenGate {

@@ -126,7 +126,6 @@ bool                            g_btpsQueried = false;
 metahead_sdk::StudioActions g_extensionActions;
 metahead_sdk::StudioEvents g_extensionEvents;
 metahead_sdk::SessionEvents g_extensionSession;
-std::atomic<bool> g_cancelPendingOpen{false};
 std::atomic<bool> g_renderSuspended{false};
 std::atomic<bool>          g_gameReady{ false };
 std::atomic<std::uint32_t> g_loadedMetaHeadCount{0};
@@ -12540,20 +12539,13 @@ void ZeroPlayerMovementInputsOnMain() noexcept {
     }
 }
 
-void EnsureStudioWndProcHookInstalled(HWND hwnd) noexcept;
-
-void SuppressWin32CursorOnMainThread(bool postSetCursorMsg) noexcept {
+// Do not subclass Skyrim's window, even while Studio is open. An ANSI/Unicode
+// subclass chain can contain opaque USER32 tokens and can change at runtime.
+metahead::StudioWindowFocus::Sample SampleStudioFocusOnMain(metahead::StudioWindowFocus& state) noexcept {
     auto* renderer = RE::BSGraphics::Renderer::GetSingleton();
-    if (!renderer) return;
-    HWND hwnd = reinterpret_cast<HWND>(renderer->GetRuntimeData().renderWindows[0].hWnd);
-    if (!hwnd) return;
-    EnsureStudioWndProcHookInstalled(hwnd);
-    if (::GetForegroundWindow() == hwnd) {
-        ::SetCursor(nullptr);
-        if (postSetCursorMsg) {
-            ::PostMessageW(hwnd, WM_SETCURSOR, reinterpret_cast<WPARAM>(hwnd), MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
-        }
-    }
+    const auto hwnd = renderer ? reinterpret_cast<HWND>(renderer->GetRuntimeData().renderWindows[0].hWnd) : nullptr;
+    return state.poll(reinterpret_cast<std::uintptr_t>(hwnd),
+                      reinterpret_cast<std::uintptr_t>(::GetForegroundWindow()));
 }
 
 // MQ101 stage 240, fragment 74, removes PrisonerCuffsPlayer on both keep routes.
@@ -12653,7 +12645,6 @@ void OpenStudioSessionOnMain() {
     }
     // Only expose the new session to render and input after its snapshot exists.
     g_studioOpen.store(true, std::memory_order_release);
-    SuppressWin32CursorOnMainThread(true);
     TraceStudio("await_draw");
 
     if (g_log) {
@@ -13697,7 +13688,6 @@ MetaHeadFlightRecorder g_flightRecorder;
 LARGE_INTEGER                  g_mainQpcFreq{};
 LARGE_INTEGER                  g_mainQpcPrev{};
 bool                           g_mainQpcInit = false;
-std::atomic<bool>              g_activationChanged{false};
 
 void SampleDiagnosticGameplayFrame(bool blockedOrPaused, double rawDt) {
     static metahead::GameplayFrameWindow gameplayFrames;
@@ -13710,11 +13700,10 @@ void SampleDiagnosticGameplayFrame(bool blockedOrPaused, double rawDt) {
         return;
     }
     samplingLastFrame=true;
-    auto* renderer = RE::BSGraphics::Renderer::GetSingleton();
-    const auto hwnd = renderer ? reinterpret_cast<HWND>(renderer->GetRuntimeData().renderWindows[0].hWnd) : nullptr;
-    const bool focusChanged = g_activationChanged.exchange(false,std::memory_order_relaxed);
+    static metahead::StudioWindowFocus diagnosticFocus;
+    const auto focus = SampleStudioFocusOnMain(diagnosticFocus);
     const bool playing = !blockedOrPaused && !g_studioOpen.load(std::memory_order_relaxed) &&
-        !focusChanged && hwnd && ::GetForegroundWindow()==hwnd;
+        focus.focused && !focus.changed;
     auto* player = playing ? RE::PlayerCharacter::GetSingleton() : nullptr;
     const auto cell = reinterpret_cast<std::uintptr_t>(player ? player->GetParentCell() : nullptr);
     const unsigned heads = g_loadedMetaHeadCount.load(std::memory_order_relaxed);
@@ -13815,7 +13804,18 @@ void UpdateStudioOnGameThread() {
         CloseStudioSessionOnMain();
         return;
     }
-    const bool lostFocus=g_cancelPendingOpen.exchange(false);
+    // No window query at DataLoaded or atlas warm-up. Only poll for input
+    // when opening, waiting for a gesture release or editing a character.
+    static metahead::StudioWindowFocus inputFocus;
+    metahead::StudioWindowFocus::Sample focus{};
+    if (studioActive || doToggle || doOpen || g_openGate.waiting) {
+        focus = SampleStudioFocusOnMain(inputFocus);
+        if (studioActive && focus.changed) {
+            RE::BSSpinLockGuard lk(g_inputBridge.lock);
+            g_inputBridge.ResetUnlocked();
+            g_pointerEpoch.fetch_add(1, std::memory_order_release);
+        }
+    }
     if (!studioActive && (doToggle || doOpen || g_openGate.waiting)) {
         auto* controls=RE::PlayerControls::GetSingleton();
         const bool held=controls &&
@@ -13823,7 +13823,7 @@ void UpdateStudioOnGameThread() {
              (controls->sprintHandler && controls->sprintHandler->heldStateActive) ||
              (controls->togglePOVHandler && (controls->togglePOVHandler->heldStateActive ||
                                              controls->togglePOVHandler->pressRegistered)));
-        const auto action=g_openGate.poll(doToggle || doOpen,blockedOrPaused || (lostFocus && !doToggle && !doOpen),held,nowMs);
+        const auto action=g_openGate.poll(doToggle || doOpen,blockedOrPaused || focus.blockOpen(doToggle || doOpen),held,nowMs);
         if (action==metahead::StudioOpenGate::Action::timeout) {
             StudioGuardMessage("请松开移动和视角按键后再试。","Release run, sprint and POV before opening Studio.");
         } else if (action==metahead::StudioOpenGate::Action::open) {
@@ -13862,7 +13862,7 @@ void UpdateStudioOnGameThread() {
     }
 
     if (g_studioOpen.load(std::memory_order_relaxed)) {
-        SuppressWin32CursorOnMainThread(false);
+        if (focus.focused) ::SetCursor(nullptr);
         if (g_studioCam.observedPause && g_drawWatch.started &&
             !g_wantCloseStudio.load(std::memory_order_acquire)) {
             const bool initial=std::exchange(g_studioCam.firstPortraitFrame,false);
@@ -14014,51 +14014,6 @@ bool EnsureImGuiInitializedOnRenderThread(ID3D11Device* dev, ID3D11DeviceContext
     return true;
 }
 
-metahead_fw::MicroSpinLock g_wndProcHookLock;
-std::atomic<WNDPROC>       g_origSkyrimWndProc{ nullptr };
-std::atomic<HWND>          g_hookedSkyrimHwnd{ nullptr };
-
-LRESULT CALLBACK HookedSkyrimWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
-    if (uMsg==WM_ACTIVATEAPP) {
-        g_activationChanged.store(true,std::memory_order_relaxed);
-        if (!wParam) g_cancelPendingOpen.store(true);
-    }
-    if (g_studioOpen.load(std::memory_order_relaxed)) {
-        if (uMsg == WM_KILLFOCUS) {
-            RE::BSSpinLockGuard lk(g_inputBridge.lock);
-            g_inputBridge.ResetUnlocked();
-            g_pointerEpoch.fetch_add(1, std::memory_order_release);
-        }
-        if (uMsg == WM_SETCURSOR && LOWORD(lParam) == HTCLIENT) {
-            ::SetCursor(nullptr);
-            return TRUE;
-        }
-    }
-    WNDPROC orig = g_origSkyrimWndProc.load(std::memory_order_acquire);
-    return orig ? ::CallWindowProcW(orig, hWnd, uMsg, wParam, lParam)
-                : ::DefWindowProcW(hWnd, uMsg, wParam, lParam);
-}
-
-void EnsureStudioWndProcHookInstalled(HWND hwnd) noexcept {
-    if (!hwnd || g_hookedSkyrimHwnd.load(std::memory_order_acquire) == hwnd) return;
-    metahead_fw::MicroSpinLockGuard lk(g_wndProcHookLock);
-    if (g_hookedSkyrimHwnd.load(std::memory_order_relaxed) == hwnd) return;
-    WNDPROC cur = reinterpret_cast<WNDPROC>(::GetWindowLongPtrW(hwnd, GWLP_WNDPROC));
-    if (!cur || cur == HookedSkyrimWndProc) {
-        g_hookedSkyrimHwnd.store(hwnd, std::memory_order_release);
-        return;
-    }
-    // Store `g_origSkyrimWndProc` BEFORE `SetWindowLongPtrW` so an incoming message on another thread
-    // NEVER observes `HookedSkyrimWndProc` active while `g_origSkyrimWndProc == nullptr`!
-    g_origSkyrimWndProc.store(cur, std::memory_order_release);
-    WNDPROC prev = reinterpret_cast<WNDPROC>(
-        ::SetWindowLongPtrW(hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(HookedSkyrimWndProc)));
-    if (prev && prev != HookedSkyrimWndProc) {
-        g_origSkyrimWndProc.store(prev, std::memory_order_release);
-    }
-    g_hookedSkyrimHwnd.store(hwnd, std::memory_order_release);
-}
-
 void PreWarmStudioImGuiAtlasOnce() {
     static bool s_prewarmed = false;
     if (s_prewarmed) return;
@@ -14067,9 +14022,7 @@ void PreWarmStudioImGuiAtlasOnce() {
     auto& rdata = renderer->GetRuntimeData();
     auto* dev = reinterpret_cast<ID3D11Device*>(rdata.forwarder);
     auto* ctx = reinterpret_cast<ID3D11DeviceContext*>(rdata.context);
-    HWND hwnd = reinterpret_cast<HWND>(rdata.renderWindows[0].hWnd);
     if (!dev || !ctx) return;
-    if (hwnd) EnsureStudioWndProcHookInstalled(hwnd);
     const UINT uiH = static_cast<UINT>(std::max<std::int32_t>(720, rdata.renderWindows[0].windowHeight));
     if (EnsureImGuiInitializedOnRenderThread(dev, ctx, uiH) && g_imguiCtx) {
         ImGuiContext* prev = ImGui::GetCurrentContext();
@@ -14214,7 +14167,7 @@ void RenderStudioImGuiOverlay(bool cursorPass) {
     io.DisplaySize = ImVec2(static_cast<float>(uiWidth), static_cast<float>(uiHeight));
 
     // Hybrid OS (`GetCursorPos` + DPI/Upscale ratio) + DirectInput (`MouseMoveEvent`) + Gamepad Cursor Tracking
-    const bool isFocused = (!hwnd || GetForegroundWindow() == hwnd);
+    const bool isFocused = hwnd && ::GetForegroundWindow() == hwnd;
     if (!isFocused && g_wasAppFocused) {
         io.AddFocusEvent(false);
         io.AddMouseButtonEvent(0, false);
@@ -14257,11 +14210,6 @@ void RenderStudioImGuiOverlay(bool cursorPass) {
         g_studioFrameWindow = metahead::GameplayFrameWindow{2.0};
         g_studioDrawMs = 0.;
         g_windowStartMainFrames = g_studioMainFrames.load(std::memory_order_relaxed);
-        if (hwnd) {
-            EnsureStudioWndProcHookInstalled(hwnd);
-            ::SetCursor(nullptr);
-        }
-        // Never call `SetCursorPos` from the render thread (avoids synthesizing `WM_SETCURSOR` / Windows busy spinner under game cursor!)
         g_studioPointer.open(io.DisplaySize, haveOsPos, osScaled);
     }
     if (hwnd && isFocused) {
@@ -15133,13 +15081,7 @@ void OnSKSEMessage(SKSE::MessagingInterface::Message* msg) {
             if (g_cfg.defaultStudioLightIntensity > 0.05f) {
                 g_fw.lightCfg.intensity = g_cfg.defaultStudioLightIntensity;
             }
-            // Game forms, custom makeup, and the GPU composer initialize at their existing
-            // first-use entries. Installing only the window hook keeps input available immediately.
-            if (auto* renderer = RE::BSGraphics::Renderer::GetSingleton()) {
-                auto& rdata = renderer->GetRuntimeData();
-                if (HWND hwnd = reinterpret_cast<HWND>(rdata.renderWindows[0].hWnd))
-                    EnsureStudioWndProcHookInstalled(hwnd);
-            }
+            // Input uses the SKSE event sink. Leave the game window untouched.
             if (g_log) {
                 const double regMs=std::chrono::duration<double,std::milli>(tRegEnd-tRegStart).count();
                 const double totalMs=std::chrono::duration<double,std::milli>(CrowdClock::now()-tDataLoadedStart).count();
