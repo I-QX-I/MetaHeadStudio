@@ -38,9 +38,9 @@ cmake --build build/dna --config Release
 $env:METAHEAD_NATIVE_BIN = (Resolve-Path build/dna/Release).Path
 ```
 
-### Candidate 3.5.50
+### Framework 3.5.50
 
-Before building this candidate, check the DX11 backend in your local SDK. If its failed index-buffer Map returns immediately after a successful vertex-buffer Map, apply [the small cleanup patch](imgui-dx11-map-release.patch) in the SDK root. Skip it when the equivalent Unmap is already present. The patch targets the tested ImGui layout. Inspect any context mismatches for other versions. Use an isolated copy of the SDK for testing.
+Before building this version, check the DX11 backend in your local SDK. If its failed index-buffer Map returns immediately after a successful vertex-buffer Map, apply [the small cleanup patch](imgui-dx11-map-release.patch) in the SDK root. Skip it when the equivalent Unmap is already present. The patch targets the tested ImGui layout. Inspect any context mismatches for other versions. Use an isolated copy of the SDK for testing.
 
 在本地 SDK 副本中检查 imgui/backends/imgui_impl_dx11.cpp。如果索引缓冲区映射失败时直接返回、没有释放这次映射的顶点缓冲区，先在 SDK 根目录应用上面的补丁。已有相同清理逻辑时可跳过。扩展实例与测试使用以下命令，需 Python 3 和上面列出的本地依赖。测试使用离线 D3D11 和进程内接口。实机验证见[安装说明](Studio-3.5.50.md)和[扩展协议](Extensions-v4.md)。
 

@@ -75,6 +75,8 @@ class PublicContract(unittest.TestCase):
         cpp = read("src/metahead-framework/framework_state.h")
         numbers = re.search(r"kFrameworkReleaseVersion\s*\{([\d,\s]+)\}", cpp)
         self.assertEqual(".".join(numbers[1].replace(" ", "").split(",")), version)
+        release_tag = re.search(r'^TAG = "([^"]+)"', read("tests/public_release.py"), re.MULTILINE)[1]
+        self.assertEqual(release_tag, f"v{version}")
         urls = []
         for page in ("README.md", "README.zh-CN.md"):
             body = read(page)
@@ -83,6 +85,11 @@ class PublicContract(unittest.TestCase):
             downloads = set(re.findall(r'/releases/download/[^")\s]+', body))
             self.assertTrue(any(f"Framework-{version}.zip" in link for link in downloads))
             self.assertTrue(any(f"{version}-DLL-only.zip" in link for link in downloads))
+            self.assertIn(f"/releases/tag/{release_tag}", body)
+            self.assertIn(f"/releases/download/{release_tag}/MetaHeadStudio-Developer-Kit-{version}.zip", downloads)
+            for link in downloads:
+                if "/converter-" not in link:
+                    self.assertTrue(link.startswith(f"/releases/download/{release_tag}/"), link)
             urls.append(downloads)
         self.assertEqual(*urls)
 

@@ -46,4 +46,4 @@ DCC/
 ./runtime/python.exe -B -X utf8 -u creator/convert.py D:\Example\DCC D:\Example\River.zip --id river-head --prefix River --gender female --name River --author Example --portrait D:\Example\portrait.png
 ```
 
-[Source and license / 源码与许可](https://github.com/I-QX-I/MetaHeadStudio/tree/converter-1.0.1) · [Game framework / 游戏框架](https://github.com/I-QX-I/MetaHeadStudio/releases/tag/v1.00-3.5.50)
+[Source and license / 源码与许可](https://github.com/I-QX-I/MetaHeadStudio/tree/converter-1.0.1) · [Game framework / 游戏框架](https://github.com/I-QX-I/MetaHeadStudio/releases/tag/v3.5.50)

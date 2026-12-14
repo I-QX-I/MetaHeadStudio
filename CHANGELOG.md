@@ -2,8 +2,10 @@
 
 Framework, head packs and converter are versioned separately. 框架、头包和转换器独立编号。
 
-## [Framework 3.5.50 · Prerelease / 预发布版](https://github.com/I-QX-I/MetaHeadStudio/releases/tag/v1.00-3.5.50)
+## [Framework 3.5.50 · 2026-12-14](https://github.com/I-QX-I/MetaHeadStudio/releases/tag/v3.5.50)
 
+- [Developer kit / 开发包](https://github.com/I-QX-I/MetaHeadStudio/releases/download/v3.5.50/MetaHeadStudio-Developer-Kit-3.5.50.zip) includes SDK V4, a head pack checker and the DNA compiler. 内含 V4 接口、头包检查工具及 DNA 编译器。
+- The 3.5.50 preview and this release have identical runtime DLLs and default packs. 运行时 DLL 和默认头包与 3.5.50 预发布版一致，已安装者无需重装。
 - Wait for held controls, game pause and submitted UI rendering before the portrait preview. Restore preview visibility when the camera changes hands. 开台等待操作键释放、暂停生效和绘制提交，镜头被接管时恢复预览修改过的可见性。
 - Add optional camera preservation, opening trace and extension switches. Default targeting follows the game's crosshair. 新增保留游戏镜头、开台追踪与扩展开关，默认按原生准星选择目标。
 - Isolate malformed manifests and add V4 Studio events while retaining V1–V3. 异常清单独立处理，V4 新增工作台事件，兼容旧接口。

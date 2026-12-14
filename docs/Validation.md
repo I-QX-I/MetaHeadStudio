@@ -4,7 +4,7 @@
 
 ## English
 
-Use a source checkout and Python 3.12 x64 for these checks. Players can install the [release ZIPs](https://github.com/I-QX-I/MetaHeadStudio/releases/tag/v1.00-3.5.50) directly. Authors who only want to convert a DCC export can use the [portable tool](Converter.md).
+Use a source checkout and Python 3.12 x64 for these checks. Players can install the [release ZIPs](https://github.com/I-QX-I/MetaHeadStudio/releases/tag/v3.5.50) directly. Authors who only want to convert a DCC export can use the [portable tool](Converter.md).
 
 ### Check a /7 manifest
 
@@ -36,7 +36,7 @@ A successful full check prints **PASS assets** and exits with code zero. It chec
 
 ## 中文
 
-玩家可以直接[下载安装包](https://github.com/I-QX-I/MetaHeadStudio/releases/tag/v1.00-3.5.50)。只想把自己的 DCC 导出转换为头包时，可用[便携转换器](Converter.md)。以下命令供头包作者在源码根目录的 PowerShell 中使用，需要 Python 3.12 x64。
+玩家可以直接[下载安装包](https://github.com/I-QX-I/MetaHeadStudio/releases/tag/v3.5.50)。只想把自己的 DCC 导出转换为头包时，可用[便携转换器](Converter.md)。以下命令供头包作者在源码根目录的 PowerShell 中使用，需要 Python 3.12 x64。
 
 ### 快速检查清单
 

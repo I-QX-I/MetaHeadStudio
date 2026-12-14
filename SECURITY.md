@@ -6,7 +6,7 @@ If the report involves private data or a suspected security flaw, keep the detai
 
 ## Check a release file
 
-Compare a downloaded ZIP with the corresponding entry in the same release's [SHA256SUMS.txt](https://github.com/I-QX-I/MetaHeadStudio/releases/download/v1.00-3.5.50/SHA256SUMS.txt). For example, run the following command from the download directory in PowerShell.
+Compare a downloaded ZIP with the corresponding entry in the same release's [SHA256SUMS.txt](https://github.com/I-QX-I/MetaHeadStudio/releases/download/v3.5.50/SHA256SUMS.txt). For example, run the following command from the download directory in PowerShell.
 
 ```powershell
 Get-FileHash -Algorithm SHA256 -LiteralPath '.\MetaHeadStudio-1.00-Framework-3.5.50.zip'
